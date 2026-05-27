@@ -141,14 +141,14 @@ test("strips invoke-wrapped embedded tool call xml with name attributes", () => 
     content:
       "<tool_call>\n" +
       "<invoke>\n" +
-      '<function name="chuanliu_search_location_knowledge">\n' +
+      '<function name="lookup_policy_documents">\n' +
       '<parameter name="query">crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义</parameter>\n' +
       '<parameter name="top_k">5</parameter>\n' +
       '<parameter name="include_content">true</parameter>\n' +
       "</function>\n" +
       "<tool_call>\n" +
       "<invoke>\n" +
-      '<function name="chuanliu_search_location_knowledge">\n' +
+      '<function name="lookup_policy_documents">\n' +
       '<parameter name="query">dwell-algorithm-logic 有效驻留 od-statistics 分流虹吸 cannibalization</parameter>\n' +
       '<parameter name="top_k">5</parameter>\n' +
       '<parameter name="include_content">true</parameter>\n' +
@@ -158,7 +158,7 @@ test("strips invoke-wrapped embedded tool call xml with name attributes", () => 
   expect(extractContentFromMessage(message)).toBe("");
   expect(extractEmbeddedToolCalls(message)).toEqual([
     {
-      name: "chuanliu_search_location_knowledge",
+      name: "lookup_policy_documents",
       args: {
         query: "crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义",
         top_k: "5",
@@ -166,7 +166,7 @@ test("strips invoke-wrapped embedded tool call xml with name attributes", () => 
       },
     },
     {
-      name: "chuanliu_search_location_knowledge",
+      name: "lookup_policy_documents",
       args: {
         query:
           "dwell-algorithm-logic 有效驻留 od-statistics 分流虹吸 cannibalization",

@@ -219,7 +219,7 @@ class TestParseXmlToolCalls:
         content = (
             "<tool_call>\n"
             "<invoke>\n"
-            '<function name="chuanliu_search_location_knowledge">\n'
+            '<function name="lookup_policy_documents">\n'
             '<parameter name="query">crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义</parameter>\n'
             '<parameter name="top_k">5</parameter>\n'
             '<parameter name="include_content">true</parameter>\n'
@@ -230,7 +230,7 @@ class TestParseXmlToolCalls:
         clean, calls = _parse_xml_tool_call_to_dict(content)
         assert clean == ""
         assert len(calls) == 1
-        assert calls[0]["name"] == "chuanliu_search_location_knowledge"
+        assert calls[0]["name"] == "lookup_policy_documents"
         assert calls[0]["args"] == {
             "query": "crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义",
             "top_k": 5,
@@ -241,14 +241,14 @@ class TestParseXmlToolCalls:
         content = (
             "<tool_call>\n"
             "<invoke>\n"
-            '<function name="chuanliu_search_location_knowledge">\n'
+            '<function name="lookup_policy_documents">\n'
             '<parameter name="query">crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义</parameter>\n'
             '<parameter name="top_k">5</parameter>\n'
             '<parameter name="include_content">true</parameter>\n'
             "</function>\n\n"
             "<tool_call>\n"
             "<invoke>\n"
-            '<function name="chuanliu_search_location_knowledge">\n'
+            '<function name="lookup_policy_documents">\n'
             '<parameter name="query">dwell-algorithm-logic 有效驻留 od-statistics 分流虹吸 cannibalization</parameter>\n'
             '<parameter name="top_k">5</parameter>\n'
             '<parameter name="include_content">true</parameter>\n'
@@ -258,8 +258,8 @@ class TestParseXmlToolCalls:
         assert clean == ""
         assert len(calls) == 2
         assert [call["name"] for call in calls] == [
-            "chuanliu_search_location_knowledge",
-            "chuanliu_search_location_knowledge",
+            "lookup_policy_documents",
+            "lookup_policy_documents",
         ]
         assert calls[0]["args"]["query"].startswith("crowd-insight-api")
         assert calls[1]["args"]["query"].startswith("dwell-algorithm-logic")
@@ -268,12 +268,12 @@ class TestParseXmlToolCalls:
         content = (
             "好的，开始执行。\n"
             "<tool_call>"
-            "<function=chuanliu_check_data_availability>"
+            "<function=check_location_data_compliance>"
             '<parameter=regions>["天河城","正佳广场","太古汇"]</parameter>'
             "<parameter=time_range>2026-05-01至2026-05-19</parameter>"
             '<parameter=indicators>["OD分流","客流总量"]</parameter>'
             "</function>"
-            "<function=chuanliu_run_location_analysis>"
+            "<function=query_location_aggregate>"
             "<parameter=case_id>tianhe_mall_upgrade_2026_may</parameter>"
             "<parameter=confirmed>true</parameter>"
             "</function>"
@@ -282,29 +282,29 @@ class TestParseXmlToolCalls:
         clean, calls = _parse_xml_tool_call_to_dict(content)
         assert clean == "好的，开始执行。"
         assert len(calls) == 2
-        assert calls[0]["name"] == "chuanliu_check_data_availability"
+        assert calls[0]["name"] == "check_location_data_compliance"
         assert calls[0]["args"]["regions"] == ["天河城", "正佳广场", "太古汇"]
         assert calls[0]["args"]["indicators"] == ["OD分流", "客流总量"]
-        assert calls[1]["name"] == "chuanliu_run_location_analysis"
+        assert calls[1]["name"] == "query_location_aggregate"
         assert calls[1]["args"] == {"case_id": "tianhe_mall_upgrade_2026_may", "confirmed": True}
 
     def test_unclosed_tool_call_and_parameter_are_parsed(self):
         content = (
             "好的，按确认范围执行。\n"
-            "<tool_call> <function=chuanliu_check_data_availability>"
+            "<tool_call> <function=check_location_data_compliance>"
             '<parameter=regions>["天河城","正佳广场"]</parameter>'
             "<parameter=time_range>2026-05-01至2026-05-19</parameter>"
             '<parameter=indicators>["OD分流","客流总量"]</function>'
-            "<function=chuanliu_run_location_analysis>"
+            "<function=query_location_aggregate>"
             "<parameter=case_id>tianhe_mall_upgrade_2026_may</parameter>"
             "<parameter=confirmed> true </parameter></function>"
         )
         clean, calls = _parse_xml_tool_call_to_dict(content)
         assert clean == "好的，按确认范围执行。"
         assert len(calls) == 2
-        assert calls[0]["name"] == "chuanliu_check_data_availability"
+        assert calls[0]["name"] == "check_location_data_compliance"
         assert calls[0]["args"]["indicators"] == ["OD分流", "客流总量"]
-        assert calls[1]["name"] == "chuanliu_run_location_analysis"
+        assert calls[1]["name"] == "query_location_aggregate"
         assert calls[1]["args"]["confirmed"] is True
 
     def test_nested_tool_call_blocks_do_not_break_parsing(self):
