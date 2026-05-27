@@ -86,30 +86,31 @@ export default function NewAgentPage() {
 
   const threadId = useMemo(() => uuid(), []);
 
-  const { thread, sendMessage } = useThreadStream({
-    threadId: undefined,
-    context: {
-      mode: "flash",
-      is_bootstrap: true,
-    },
-    onFinish() {
-      if (!agent && setupAgentStatus === "requested") {
-        setSetupAgentStatus("idle");
-      }
-    },
-    onToolEnd({ name }) {
-      if (name !== "setup_agent" || !agentName) return;
-      setSetupAgentStatus("completed");
-      void getAgentWithRetry(agentName).then((fetched) => {
-        if (fetched) {
-          setAgent(fetched);
-          return;
+  const { thread, sendMessage, activeRunId, runEventsByRunId } =
+    useThreadStream({
+      threadId: undefined,
+      context: {
+        mode: "flash",
+        is_bootstrap: true,
+      },
+      onFinish() {
+        if (!agent && setupAgentStatus === "requested") {
+          setSetupAgentStatus("idle");
         }
+      },
+      onToolEnd({ name }) {
+        if (name !== "setup_agent" || !agentName) return;
+        setSetupAgentStatus("completed");
+        void getAgentWithRetry(agentName).then((fetched) => {
+          if (fetched) {
+            setAgent(fetched);
+            return;
+          }
 
-        toast.error(t.agents.agentCreatedPendingRefresh);
-      });
-    },
-  });
+          toast.error(t.agents.agentCreatedPendingRefresh);
+        });
+      },
+    });
 
   useEffect(() => {
     if (typeof window === "undefined" || step !== "chat") {
@@ -343,6 +344,8 @@ export default function NewAgentPage() {
                 className={cn("size-full", showSaveHint ? "pt-4" : "pt-10")}
                 threadId={threadId}
                 thread={thread}
+                runEventsByRunId={runEventsByRunId}
+                activeRunId={activeRunId}
               />
             </div>
 

@@ -89,6 +89,7 @@ class RunJournal(BaseCallbackHandler):
 
         # Latency tracking
         self._llm_start_times: dict[str, float] = {}  # langchain run_id -> start time
+        self._tool_start_times: dict[str, float] = {}  # langchain run_id -> start time
 
         # LLM request/response tracking
         self._llm_call_index = 0
@@ -312,13 +313,44 @@ class RunJournal(BaseCallbackHandler):
         self._put(event_type="llm.error", category="trace", content=str(error))
 
     def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None, tags=None, metadata=None, inputs=None, **kwargs):
-        """Handle tool start event, cache tool call ID for later correlation"""
-        tool_call_id = str(run_id)
-        logger.debug("Tool start for node %s, tool_call_id=%s, tags=%s", run_id, tool_call_id, tags)
+        """Record a generic tool-start trace event for run audit UIs."""
+        tool_run_id = str(run_id)
+        self._tool_start_times[tool_run_id] = time.monotonic()
+        tool_name = self._tool_name(serialized, kwargs)
+        caller = self._identify_caller(tags)
+        self._put(
+            event_type="tool.start",
+            category="tool",
+            content={
+                "name": tool_name,
+                "input": self._compact_tool_input(inputs if inputs is not None else input_str),
+                "tool_run_id": tool_run_id,
+                "parent_run_id": str(parent_run_id) if parent_run_id else None,
+                "status": "running",
+            },
+            metadata={"caller": caller, **(metadata or {})},
+        )
+        self._flush_sync()
+        logger.debug("Tool start for node %s, tool_run_id=%s, tags=%s", run_id, tool_run_id, tags)
 
     def on_tool_end(self, output, *, run_id, parent_run_id=None, **kwargs):
         """Handle tool end event, append message and clear node data"""
+        tool_run_id = str(run_id)
+        start = self._tool_start_times.pop(tool_run_id, None)
+        duration_ms = int((time.monotonic() - start) * 1000) if start else None
         try:
+            self._put(
+                event_type="tool.end",
+                category="tool",
+                content={
+                    "name": self._tool_output_name(output),
+                    "output": self._compact_tool_output(output),
+                    "tool_run_id": tool_run_id,
+                    "parent_run_id": str(parent_run_id) if parent_run_id else None,
+                    "status": "success",
+                    "duration_ms": duration_ms,
+                },
+            )
             if isinstance(output, ToolMessage):
                 msg = cast(ToolMessage, output)
                 self._put(event_type="llm.tool.result", category="message", content=msg.model_dump())
@@ -335,7 +367,32 @@ class RunJournal(BaseCallbackHandler):
             else:
                 logger.warning(f"on_tool_end {run_id}: output is not ToolMessage: {type(output)}")
         finally:
+            self._flush_sync()
             logger.debug("Tool end for node %s", run_id)
+
+    def on_tool_error(self, error: BaseException, *, run_id, parent_run_id=None, tags=None, metadata=None, **kwargs):
+        """Record tool failures as trace events without changing tool error semantics."""
+        tool_run_id = str(run_id)
+        start = self._tool_start_times.pop(tool_run_id, None)
+        duration_ms = int((time.monotonic() - start) * 1000) if start else None
+        self._put(
+            event_type="tool.error",
+            category="tool",
+            content={
+                "name": self._tool_name(None, kwargs),
+                "error": str(error),
+                "tool_run_id": tool_run_id,
+                "parent_run_id": str(parent_run_id) if parent_run_id else None,
+                "status": "error",
+                "duration_ms": duration_ms,
+            },
+            metadata={
+                "caller": self._identify_caller(tags),
+                "error_type": type(error).__name__,
+                **(metadata or {}),
+            },
+        )
+        self._flush_sync()
 
     # -- Internal methods --
 
@@ -409,6 +466,63 @@ class RunJournal(BaseCallbackHandler):
         # callback tags, while subagents and middleware explicitly tag
         # themselves.
         return "lead_agent"
+
+    def _tool_name(self, serialized: dict[str, Any] | None, kwargs: dict[str, Any]) -> str:
+        """Best-effort extraction of a stable tool name from callback payloads."""
+        for source in (kwargs, serialized or {}):
+            for key in ("name", "tool", "id"):
+                value = source.get(key)
+                if isinstance(value, str) and value.strip():
+                    return value.strip()
+        return "unknown"
+
+    def _tool_output_name(self, output: Any) -> str:
+        """Best-effort extraction of a stable tool name from callback output."""
+        name = getattr(output, "name", None)
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+        if isinstance(output, Command):
+            messages = output.update.get("messages", [])
+            for message in messages:
+                name = getattr(message, "name", None)
+                if isinstance(name, str) and name.strip():
+                    return name.strip()
+        return "unknown"
+
+    def _compact_tool_input(self, value: Any) -> Any:
+        """Keep tool audit payloads useful while avoiding oversized event rows."""
+        if isinstance(value, str):
+            return value[:4000]
+        if isinstance(value, Mapping):
+            compact: dict[str, Any] = {}
+            for key, item in value.items():
+                if isinstance(item, (str, int, float, bool)) or item is None:
+                    compact[str(key)] = item[:4000] if isinstance(item, str) else item
+                elif isinstance(item, list):
+                    compact[str(key)] = item[:20]
+                elif isinstance(item, Mapping):
+                    compact[str(key)] = {str(nested_key): nested_value for nested_key, nested_value in list(item.items())[:20] if isinstance(nested_value, (str, int, float, bool)) or nested_value is None}
+                else:
+                    compact[str(key)] = type(item).__name__
+            return compact
+        return value
+
+    def _compact_tool_output(self, output: Any) -> Any:
+        """Compact callback tool output for audit traces."""
+        if isinstance(output, ToolMessage):
+            return {
+                "type": "tool_message",
+                "name": output.name,
+                "tool_call_id": output.tool_call_id,
+                "content": self._compact_tool_input(output.content),
+            }
+        if isinstance(output, Command):
+            messages = output.update.get("messages", [])
+            return {
+                "type": "command",
+                "message_count": len(messages) if isinstance(messages, list) else 0,
+            }
+        return {"type": type(output).__name__}
 
     # -- Public methods (called by worker) --
 

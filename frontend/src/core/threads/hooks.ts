@@ -17,11 +17,12 @@ import { useUpdateSubtask } from "../tasks/context";
 import type { UploadedFileInfo } from "../uploads";
 import { promptInputFilePartToFile, uploadFiles } from "../uploads";
 
-import { fetchThreadTokenUsage } from "./api";
+import { fetchRunEvents, fetchThreadTokenUsage } from "./api";
 import { threadTokenUsageQueryKey } from "./token-usage";
 import type {
   AgentThread,
   AgentThreadState,
+  RunEvent,
   RunMessage,
   ThreadTokenUsageResponse,
 } from "./types";
@@ -44,6 +45,8 @@ export type ThreadStreamOptions = {
 type SendMessageOptions = {
   additionalKwargs?: Record<string, unknown>;
 };
+
+type RunEventsByRunId = Record<string, RunEvent[]>;
 
 function isNonEmptyString(value: string | undefined): value is string {
   return typeof value === "string" && value.length > 0;
@@ -77,6 +80,16 @@ function dedupeMessagesByIdentity(messages: Message[]): Message[] {
     const identity = messageIdentity(message);
     return !identity || lastIndexByIdentity.get(identity) === index;
   });
+}
+
+function attachRunIdToMessage(message: Message, runId: string): Message {
+  return {
+    ...message,
+    additional_kwargs: {
+      ...(message.additional_kwargs ?? {}),
+      __run_id: runId,
+    },
+  };
 }
 
 function findLatestUnloadedRunIndex(
@@ -198,11 +211,16 @@ export function useThreadStream({
 
   const {
     messages: history,
+    runEventsByRunId: historyRunEventsByRunId,
     hasMore: hasMoreHistory,
     loadMore: loadMoreHistory,
     loading: isHistoryLoading,
     appendMessages,
   } = useThreadHistory(onStreamThreadId ?? "");
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
+  const [liveRunEventsByRunId, setLiveRunEventsByRunId] =
+    useState<RunEventsByRunId>({});
 
   // Keep listeners ref updated with latest callbacks
   useEffect(() => {
@@ -223,12 +241,32 @@ export function useThreadStream({
 
   const handleStreamStart = useCallback((_threadId: string, _runId: string) => {
     threadIdRef.current = _threadId;
+    activeRunIdRef.current = _runId;
+    setActiveRunId(_runId);
     if (!startedRef.current) {
       listeners.current.onStart?.(_threadId, _runId);
       startedRef.current = true;
     }
     setOnStreamThreadId(_threadId);
   }, []);
+
+  const refreshRunEvents = useCallback(
+    async (_threadId: string, _runId: string) => {
+      if (isMock) {
+        return;
+      }
+      try {
+        const events = await fetchRunEvents(_threadId, _runId, { limit: 1000 });
+        setLiveRunEventsByRunId((previous) => ({
+          ...previous,
+          [_runId]: events,
+        }));
+      } catch (error) {
+        console.error(error);
+      }
+    },
+    [isMock],
+  );
 
   const queryClient = useQueryClient();
   const updateSubtask = useUpdateSubtask();
@@ -359,6 +397,10 @@ export function useThreadStream({
     },
     onFinish(state) {
       listeners.current.onFinish?.(state.values);
+      const currentRunId = activeRunIdRef.current;
+      if (threadIdRef.current && currentRunId) {
+        void refreshRunEvents(threadIdRef.current, currentRunId);
+      }
       pendingUsageBaselineMessageIdsRef.current = new Set(
         messagesRef.current
           .map(messageIdentity)
@@ -397,6 +439,9 @@ export function useThreadStream({
   useEffect(() => {
     startedRef.current = false;
     sendInFlightRef.current = false;
+    activeRunIdRef.current = null;
+    setActiveRunId(null);
+    setLiveRunEventsByRunId({});
     pendingUsageBaselineMessageIdsRef.current = new Set(
       messagesRef.current
         .map(messageIdentity)
@@ -405,6 +450,33 @@ export function useThreadStream({
     prevHumanMsgCountRef.current =
       latestMessageCountsRef.current.humanMessageCount;
   }, [threadId]);
+
+  useEffect(() => {
+    const currentThreadId = threadIdRef.current;
+    if (!currentThreadId || !activeRunId || isMock) {
+      return;
+    }
+
+    let cancelled = false;
+    const poll = () => {
+      if (!cancelled) {
+        void refreshRunEvents(currentThreadId, activeRunId);
+      }
+    };
+
+    poll();
+    if (!thread.isLoading) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const timer = window.setInterval(poll, 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeRunId, isMock, refreshRunEvents, thread.isLoading]);
 
   // When streaming starts without a baseline (e.g. reconnection, run started
   // from another client, or page reload mid-stream), snapshot the current
@@ -666,10 +738,16 @@ export function useThreadStream({
     ...thread,
     messages: mergedMessages,
   } as typeof thread;
+  const runEventsByRunId = {
+    ...historyRunEventsByRunId,
+    ...liveRunEventsByRunId,
+  };
 
   return {
     thread: mergedThread,
     pendingUsageMessages,
+    activeRunId,
+    runEventsByRunId,
     sendMessage,
     isUploading,
     isHistoryLoading,
@@ -689,6 +767,9 @@ export function useThreadHistory(threadId: string) {
   const loadedRunIdsRef = useRef<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [runEventsByRunId, setRunEventsByRunId] = useState<RunEventsByRunId>(
+    {},
+  );
 
   const loadMessages = useCallback(async () => {
     if (loadingRef.current) {
@@ -741,13 +822,26 @@ export function useThreadHistory(threadId: string) {
         });
         const _messages = result.data
           .filter((m) => !m.metadata.caller?.startsWith("middleware:"))
-          .map((m) => m.content);
+          .map((m) => attachRunIdToMessage(m.content, run.run_id));
         if (threadIdRef.current !== requestThreadId) {
           return;
         }
         setMessages((prev) =>
           dedupeMessagesByIdentity([..._messages, ...prev]),
         );
+        void fetchRunEvents(requestThreadId, run.run_id, { limit: 1000 })
+          .then((events) => {
+            if (threadIdRef.current !== requestThreadId) {
+              return;
+            }
+            setRunEventsByRunId((previous) => ({
+              ...previous,
+              [run.run_id]: events,
+            }));
+          })
+          .catch((error) => {
+            console.error(error);
+          });
         loadedRunIdsRef.current.add(run.run_id);
         indexRef.current = findLatestUnloadedRunIndex(
           runsRef.current,
@@ -775,6 +869,7 @@ export function useThreadHistory(threadId: string) {
       loadingRef.current = false;
       setLoading(false);
       setMessages([]);
+      setRunEventsByRunId({});
     }
 
     if (runs.data && runs.data.length > 0) {
@@ -798,6 +893,7 @@ export function useThreadHistory(threadId: string) {
   return {
     runs: runs.data,
     messages,
+    runEventsByRunId,
     loading,
     appendMessages,
     hasMore,

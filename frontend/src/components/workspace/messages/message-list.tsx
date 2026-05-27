@@ -31,6 +31,7 @@ import type { Subtask } from "@/core/tasks";
 import { useUpdateSubtask } from "@/core/tasks/context";
 import { parseSubtaskResult } from "@/core/tasks/subtask-result";
 import type { AgentThreadState } from "@/core/threads";
+import type { RunEvent } from "@/core/threads/types";
 import { cn } from "@/lib/utils";
 
 import { ArtifactFileList } from "../artifacts/artifact-file-list";
@@ -44,6 +45,7 @@ import {
   MessageTokenUsageDebugList,
   MessageTokenUsageList,
 } from "./message-token-usage";
+import { RunAuditTrace } from "./run-audit-trace";
 import { MessageListSkeleton } from "./skeleton";
 import { SubtaskCard } from "./subtask-card";
 
@@ -165,6 +167,8 @@ export function MessageList({
   hasMoreHistory,
   loadMoreHistory,
   isHistoryLoading,
+  runEventsByRunId = {},
+  activeRunId,
 }: {
   className?: string;
   threadId: string;
@@ -174,6 +178,8 @@ export function MessageList({
   hasMoreHistory?: boolean;
   loadMoreHistory?: () => void;
   isHistoryLoading?: boolean;
+  runEventsByRunId?: Record<string, RunEvent[]>;
+  activeRunId?: string | null;
 }) {
   const { t } = useI18n();
   const rehypePlugins = useRehypeSplitWordsIntoSpans(thread.isLoading);
@@ -262,6 +268,39 @@ export function MessageList({
   if (thread.isThreadLoading && messages.length === 0) {
     return <MessageListSkeleton />;
   }
+
+  const renderedAuditRunIds = new Set<string>();
+  const getGroupRunId = (
+    group: { messages: Message[] },
+    groupIndex: number,
+  ) => {
+    for (const message of group.messages) {
+      const runId = message.additional_kwargs?.__run_id;
+      if (typeof runId === "string" && runId.length > 0) {
+        return runId;
+      }
+    }
+    if (thread.isLoading && groupIndex === groupedMessages.length - 1) {
+      return activeRunId ?? undefined;
+    }
+    return undefined;
+  };
+
+  const renderRunAuditTrace = (
+    group: { messages: Message[] },
+    groupIndex: number,
+  ) => {
+    const runId = getGroupRunId(group, groupIndex);
+    if (!runId || renderedAuditRunIds.has(runId)) {
+      return null;
+    }
+    const events = runEventsByRunId[runId];
+    if (!events || events.length === 0) {
+      return null;
+    }
+    renderedAuditRunIds.add(runId);
+    return <RunAuditTrace events={events} />;
+  };
 
   return (
     <Conversation
@@ -452,6 +491,7 @@ export function MessageList({
                 )}
                 showTokenDebugSummaries={tokenUsageInlineMode === "step_debug"}
               />
+              {renderRunAuditTrace(group, groupIndex)}
               {renderTokenUsage({
                 messages: group.messages,
                 turnUsageMessages,

@@ -32,6 +32,17 @@ export interface RunMessage {
   created_at: string;
 }
 
+export interface RunEvent {
+  seq?: number;
+  thread_id: string;
+  run_id: string;
+  event_type: string;
+  category: string;
+  content: unknown;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
 export interface ThreadTokenUsageResponse {
   thread_id: string;
   total_tokens: number;

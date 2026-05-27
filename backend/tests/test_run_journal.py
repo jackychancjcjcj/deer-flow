@@ -192,18 +192,51 @@ class TestLifecycleCallbacks:
 
 class TestToolCallbacks:
     @pytest.mark.anyio
+    async def test_tool_start_records_generic_tool_event(self, journal_setup):
+        """on_tool_start stores a generic tool lifecycle event for audit UIs."""
+        j, store = journal_setup
+        run_id = uuid4()
+
+        j.on_tool_start(
+            {"name": "web_search"},
+            "",
+            run_id=run_id,
+            tags=["lead_agent"],
+            inputs={"query": "天河城"},
+        )
+        await j.flush()
+
+        events = await store.list_events("t1", "r1")
+        tool_events = [e for e in events if e["event_type"] == "tool.start"]
+        assert len(tool_events) == 1
+        assert tool_events[0]["category"] == "tool"
+        assert tool_events[0]["content"]["name"] == "web_search"
+        assert tool_events[0]["content"]["input"] == {"query": "天河城"}
+        assert tool_events[0]["metadata"]["caller"] == "lead_agent"
+
+    @pytest.mark.anyio
     async def test_tool_end_with_tool_message(self, journal_setup):
         """on_tool_end with a ToolMessage stores it as llm.tool.result."""
         from langchain_core.messages import ToolMessage
 
         j, store = journal_setup
+        run_id = uuid4()
         tool_msg = ToolMessage(content="results", tool_call_id="call_1", name="web_search")
-        j.on_tool_end(tool_msg, run_id=uuid4())
+        j.on_tool_start({"name": "web_search"}, "", run_id=run_id, inputs={"query": "x"})
+        j.on_tool_end(tool_msg, run_id=run_id)
         await j.flush()
         messages = await store.list_messages("t1")
         assert len(messages) == 1
         assert messages[0]["event_type"] == "llm.tool.result"
         assert messages[0]["content"]["type"] == "tool"
+
+        events = await store.list_events("t1", "r1")
+        tool_end_events = [e for e in events if e["event_type"] == "tool.end"]
+        assert len(tool_end_events) == 1
+        assert tool_end_events[0]["category"] == "tool"
+        assert tool_end_events[0]["content"]["name"] == "web_search"
+        assert tool_end_events[0]["content"]["status"] == "success"
+        assert isinstance(tool_end_events[0]["content"]["duration_ms"], int)
 
     @pytest.mark.anyio
     async def test_tool_end_with_command_unwraps_tool_message(self, journal_setup):
@@ -222,14 +255,20 @@ class TestToolCallbacks:
         assert messages[0]["content"]["content"] == "file list"
 
     @pytest.mark.anyio
-    async def test_on_tool_error_no_crash(self, journal_setup):
-        """on_tool_error should not crash (no event emitted by default)."""
+    async def test_on_tool_error_records_generic_tool_event(self, journal_setup):
+        """on_tool_error stores a generic tool lifecycle event for audit UIs."""
         j, store = journal_setup
-        j.on_tool_error(TimeoutError("timeout"), run_id=uuid4(), name="web_fetch")
+        run_id = uuid4()
+        j.on_tool_start({"name": "web_fetch"}, "", run_id=run_id, inputs={"url": "https://example.com"})
+        j.on_tool_error(TimeoutError("timeout"), run_id=run_id, name="web_fetch")
         await j.flush()
-        # Base implementation does not emit tool_error — just verify no crash
         events = await store.list_events("t1", "r1")
-        assert isinstance(events, list)
+        tool_errors = [e for e in events if e["event_type"] == "tool.error"]
+        assert len(tool_errors) == 1
+        assert tool_errors[0]["category"] == "tool"
+        assert tool_errors[0]["content"]["name"] == "web_fetch"
+        assert tool_errors[0]["content"]["error"] == "timeout"
+        assert tool_errors[0]["metadata"]["error_type"] == "TimeoutError"
 
 
 class TestCustomEvents:

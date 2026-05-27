@@ -65,6 +65,8 @@ export default function AgentChatPage() {
   const {
     thread,
     pendingUsageMessages,
+    activeRunId,
+    runEventsByRunId,
     sendMessage,
     isUploading,
     isHistoryLoading,
@@ -186,6 +188,8 @@ export default function AgentChatPage() {
                 hasMoreHistory={hasMoreHistory}
                 loadMoreHistory={loadMoreHistory}
                 isHistoryLoading={isHistoryLoading}
+                runEventsByRunId={runEventsByRunId}
+                activeRunId={activeRunId}
                 tokenUsageInlineMode={tokenUsageInlineMode}
               />
             </div>

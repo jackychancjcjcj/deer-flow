@@ -68,6 +68,8 @@ export default function ChatPage() {
   const {
     thread,
     pendingUsageMessages,
+    activeRunId,
+    runEventsByRunId,
     sendMessage,
     isUploading,
     isHistoryLoading,
@@ -167,6 +169,8 @@ export default function ChatPage() {
                 hasMoreHistory={hasMoreHistory}
                 loadMoreHistory={loadMoreHistory}
                 isHistoryLoading={isHistoryLoading}
+                runEventsByRunId={runEventsByRunId}
+                activeRunId={activeRunId}
                 tokenUsageInlineMode={tokenUsageInlineMode}
               />
             </div>
