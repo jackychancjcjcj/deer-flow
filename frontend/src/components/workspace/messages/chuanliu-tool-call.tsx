@@ -109,25 +109,44 @@ function displayHintTitle(value: unknown): string | null {
   return typeof title === "string" && title.trim() ? title.trim() : null;
 }
 
+const FRIENDLY_TOOL_LABELS: Record<string, string> = {
+  chuanliu_search_knowledge: "Search knowledge",
+  chuanliu_read_knowledge_page: "Read knowledge page",
+  chuanliu_list_location_mcp_capabilities: "List location MCP capabilities",
+  chuanliu_check_location_data_compliance: "Check location data compliance",
+  chuanliu_query_location_aggregate: "Query location aggregate rows",
+};
+
 function toolActionLabel(name: string, parsed: unknown) {
+  const label = FRIENDLY_TOOL_LABELS[name] ?? name;
   const hintTitle = displayHintTitle(parsed);
   if (hintTitle) {
-    return `MCP Tool · ${name} · ${hintTitle}`;
+    return `MCP · ${label} · ${hintTitle}`;
   }
 
   const blocked = isRecord(parsed) && parsed.ok === false;
   if (blocked) {
-    return `MCP Tool · ${name} · blocked`;
+    return `MCP · ${label} · blocked`;
   }
-  return `MCP Tool · ${name}`;
+  return `MCP · ${label}`;
 }
 
 function primaryArgument(args: JsonRecord) {
-  const preferredKeys = ["query", "user_question", "case_id", "time_range"];
+  const preferredKeys = [
+    "query",
+    "path",
+    "regions",
+    "indicators",
+    "time_range",
+    "purpose",
+  ];
   for (const key of preferredKeys) {
     const value = args[key];
     if (typeof value === "string" && value.trim()) {
       return value;
+    }
+    if (Array.isArray(value) && value.length > 0) {
+      return `${value.length} ${key}`;
     }
   }
   return null;

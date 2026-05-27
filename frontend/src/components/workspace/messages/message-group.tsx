@@ -724,9 +724,6 @@ function convertToSteps(messages: Message[]): CoTStep[] {
         steps.push(step);
       }
       for (const tool_call of message.tool_calls ?? []) {
-        if (tool_call.name === "task") {
-          continue;
-        }
         const step: CoTToolCallStep = {
           id: tool_call.id,
           messageId: message.id,
