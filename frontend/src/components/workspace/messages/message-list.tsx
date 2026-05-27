@@ -186,6 +186,31 @@ export function MessageList({
   const updateSubtask = useUpdateSubtask();
   const messages = thread.messages;
   const groupedMessages = getMessageGroups(messages);
+  const activeRunAuditGroupIndex = useMemo(() => {
+    if (!activeRunId) {
+      return -1;
+    }
+    let latestHumanGroupIndex = -1;
+    for (let index = groupedMessages.length - 1; index >= 0; index -= 1) {
+      if (groupedMessages[index]?.type === "human") {
+        latestHumanGroupIndex = index;
+        break;
+      }
+    }
+    for (let index = groupedMessages.length - 1; index >= 0; index -= 1) {
+      if (index <= latestHumanGroupIndex) {
+        break;
+      }
+      const group = groupedMessages[index];
+      if (
+        group?.type === "assistant:processing" ||
+        group?.type === "assistant:subagent"
+      ) {
+        return index;
+      }
+    }
+    return -1;
+  }, [activeRunId, groupedMessages]);
   const turnUsageMessagesByGroupIndex =
     getAssistantTurnUsageMessages(groupedMessages);
   const tokenDebugSteps = useMemo(
@@ -280,7 +305,7 @@ export function MessageList({
         return runId;
       }
     }
-    if (thread.isLoading && groupIndex === groupedMessages.length - 1) {
+    if (activeRunId && groupIndex === activeRunAuditGroupIndex) {
       return activeRunId ?? undefined;
     }
     return undefined;
@@ -471,6 +496,7 @@ export function MessageList({
                 className="relative z-1 flex flex-col gap-2"
               >
                 {results}
+                {renderRunAuditTrace(group, groupIndex)}
                 {renderTokenUsage({
                   messages: group.messages,
                   turnUsageMessages,
