@@ -112,36 +112,14 @@ function displayHintTitle(value: unknown): string | null {
 function toolActionLabel(name: string, parsed: unknown) {
   const hintTitle = displayHintTitle(parsed);
   if (hintTitle) {
-    return hintTitle;
+    return `MCP Tool · ${name} · ${hintTitle}`;
   }
 
-  const normalized = name.replace(/^chuanliu_/, "");
   const blocked = isRecord(parsed) && parsed.ok === false;
   if (blocked) {
-    return `Blocked ${normalized}`;
+    return `MCP Tool · ${name} · blocked`;
   }
-  if (normalized.startsWith("search_")) {
-    return `Searched ${normalized}`;
-  }
-  if (normalized.startsWith("list_")) {
-    return `Listed ${normalized.replace(/^list_/, "")}`;
-  }
-  if (normalized.startsWith("get_")) {
-    return `Read ${normalized.replace(/^get_/, "")}`;
-  }
-  if (normalized.startsWith("check_")) {
-    return `Checked ${normalized.replace(/^check_/, "")}`;
-  }
-  if (normalized.startsWith("confirm_")) {
-    return `Confirmed ${normalized.replace(/^confirm_/, "")}`;
-  }
-  if (normalized.startsWith("generate_")) {
-    return `Generated ${normalized.replace(/^generate_/, "")}`;
-  }
-  if (normalized.startsWith("run_")) {
-    return `Ran ${normalized.replace(/^run_/, "")}`;
-  }
-  return `Used ${normalized}`;
+  return `MCP Tool · ${name}`;
 }
 
 function primaryArgument(args: JsonRecord) {
