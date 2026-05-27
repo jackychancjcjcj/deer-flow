@@ -71,7 +71,7 @@ function TraceNode({
   step: ExecutionTraceStep;
   depth?: number;
 }) {
-  const [open, setOpen] = useState(depth === 0 && hasPayload(step));
+  const [open, setOpen] = useState(false);
   const Icon = statusIcon(step);
   const expandable = hasPayload(step);
 
@@ -122,8 +122,8 @@ function TraceNode({
           content
         )}
         <CollapsibleContent className="mt-2 space-y-2">
-          <TracePayload label="Input" value={step.input} />
-          <TracePayload label="Output" value={step.output} />
+          <TracePayload label="Context" value={step.input} />
+          <TracePayload label="Observation" value={step.output} />
           <TracePayload label="Metadata" value={step.metadata} />
           {step.children.map((child) => (
             <TraceNode key={child.id} step={child} depth={depth + 1} />

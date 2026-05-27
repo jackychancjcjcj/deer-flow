@@ -206,14 +206,11 @@ export function ChuanliuToolCall({
           </CollapsibleTrigger>
           <CollapsibleContent className="mt-2 space-y-2">
             <ToolExecutionTrace value={parsed} />
-            <ToolPayload title="Input" value={args} />
-            {hasResult ? (
-              <ToolPayload title="Result" value={payloadWithoutTrace} />
-            ) : (
-              <div className="text-muted-foreground text-xs">
-                Waiting for tool result...
-              </div>
-            )}
+            <RawToolPayload
+              args={args}
+              hasResult={hasResult}
+              result={payloadWithoutTrace}
+            />
           </CollapsibleContent>
         </Collapsible>
       }
@@ -222,6 +219,39 @@ export function ChuanliuToolCall({
       }
       status={hasResult ? "complete" : "active"}
     />
+  );
+}
+
+function RawToolPayload({
+  args,
+  hasResult,
+  result,
+}: {
+  args: JsonRecord;
+  hasResult: boolean;
+  result: unknown;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-xs">
+        <ChevronRightIcon
+          className={cn("size-3 transition-transform", open && "rotate-90")}
+        />
+        Raw payload
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2 space-y-2">
+        <ToolPayload title="Arguments" value={args} />
+        {hasResult ? (
+          <ToolPayload title="Result" value={result} />
+        ) : (
+          <div className="text-muted-foreground text-xs">
+            Waiting for tool result...
+          </div>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
