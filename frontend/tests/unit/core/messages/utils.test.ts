@@ -2,6 +2,8 @@ import type { Message } from "@langchain/langgraph-sdk";
 import { expect, test } from "vitest";
 
 import {
+  extractContentFromMessage,
+  extractEmbeddedToolCalls,
   getAssistantTurnCopyData,
   getAssistantTurnUsageMessages,
   getMessageGroups,
@@ -112,6 +114,68 @@ test("hides assistant copy data while that turn is streaming", () => {
 
   expect(getAssistantTurnCopyData(messages)).toBe("Partial answer");
   expect(getAssistantTurnCopyData(messages, { isStreaming: true })).toBeNull();
+});
+
+test("extracts readable content from embedded write_file tool call xml", () => {
+  const message = {
+    id: "ai-xml-1",
+    type: "ai",
+    content:
+      "现在我已获取完整的分析数据，让我生成最终报告。\n" +
+      "<tool_call><function = write_file><parameter = path>/tmp/report.md</parameter>" +
+      "<parameter = content># 执行摘要\n\n结论正文</parameter></function></tool_call>",
+  } as Message;
+
+  expect(extractContentFromMessage(message)).toBe(
+    "现在我已获取完整的分析数据，让我生成最终报告。\n\n# 执行摘要\n\n结论正文",
+  );
+  expect(getAssistantTurnCopyData([message])).toBe(
+    "现在我已获取完整的分析数据，让我生成最终报告。\n\n# 执行摘要\n\n结论正文",
+  );
+});
+
+test("strips invoke-wrapped embedded tool call xml with name attributes", () => {
+  const message = {
+    id: "ai-xml-2",
+    type: "ai",
+    content:
+      "<tool_call>\n" +
+      "<invoke>\n" +
+      '<function name="chuanliu_search_location_knowledge">\n' +
+      '<parameter name="query">crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义</parameter>\n' +
+      '<parameter name="top_k">5</parameter>\n' +
+      '<parameter name="include_content">true</parameter>\n' +
+      "</function>\n" +
+      "<tool_call>\n" +
+      "<invoke>\n" +
+      '<function name="chuanliu_search_location_knowledge">\n' +
+      '<parameter name="query">dwell-algorithm-logic 有效驻留 od-statistics 分流虹吸 cannibalization</parameter>\n' +
+      '<parameter name="top_k">5</parameter>\n' +
+      '<parameter name="include_content">true</parameter>\n' +
+      "</function>",
+  } as Message;
+
+  expect(extractContentFromMessage(message)).toBe("");
+  expect(extractEmbeddedToolCalls(message)).toEqual([
+    {
+      name: "chuanliu_search_location_knowledge",
+      args: {
+        query: "crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义",
+        top_k: "5",
+        include_content: "true",
+      },
+    },
+    {
+      name: "chuanliu_search_location_knowledge",
+      args: {
+        query:
+          "dwell-algorithm-logic 有效驻留 od-statistics 分流虹吸 cannibalization",
+        top_k: "5",
+        include_content: "true",
+      },
+    },
+  ]);
+  expect(getMessageGroups([message])).toEqual([]);
 });
 
 test("marks the latest assistant message as streaming", () => {

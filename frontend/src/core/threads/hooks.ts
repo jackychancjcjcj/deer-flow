@@ -599,6 +599,7 @@ export function useThreadStream({
           },
           {
             threadId: threadId,
+            streamMode: ["messages-tuple", "values", "updates", "custom"],
             streamSubgraphs: true,
             streamResumable: true,
             config: {

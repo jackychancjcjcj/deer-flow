@@ -32,6 +32,7 @@ import {
   findToolCallResult,
 } from "@/core/messages/utils";
 import { useRehypeSplitWordsIntoSpans } from "@/core/rehype";
+import { hasExecutionTrace } from "@/core/tools/execution-trace";
 import { extractTitleFromMarkdown } from "@/core/utils/markdown";
 import { env } from "@/env";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,9 @@ import { useArtifacts } from "../artifacts";
 import { FlipDisplay } from "../flip-display";
 import { Tooltip } from "../tooltip";
 
+import { ChuanliuToolCall } from "./chuanliu-tool-call";
 import { MarkdownContent } from "./markdown-content";
+import { ToolExecutionTrace } from "./tool-execution-trace";
 
 export function MessageGroup({
   className,
@@ -56,9 +59,7 @@ export function MessageGroup({
   showTokenDebugSummaries?: boolean;
 }) {
   const { t } = useI18n();
-  const [showAbove, setShowAbove] = useState(
-    env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true",
-  );
+  const [showAbove, setShowAbove] = useState(true);
   const [showLastThinking, setShowLastThinking] = useState(
     env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true",
   );
@@ -424,7 +425,7 @@ function ToolCall({
   messageId?: string;
   name: string;
   args: Record<string, unknown>;
-  result?: string | Record<string, unknown>;
+  result?: unknown;
   isLast?: boolean;
   isLoading?: boolean;
   tokenDebugStep?: TokenDebugStep;
@@ -670,15 +671,22 @@ function ToolCall({
         icon={ListTodoIcon}
       ></ChainOfThoughtStep>
     );
+  } else if (name.startsWith("chuanliu_")) {
+    return <ChuanliuToolCall id={id} name={name} args={args} result={result} />;
   } else {
     const description: string | undefined = (args as { description: string })
       ?.description;
+    const trace = hasExecutionTrace(result) ? (
+      <ToolExecutionTrace value={result} />
+    ) : null;
     return (
       <ChainOfThoughtStep
         key={id}
         label={resolveLabel(description ?? t.toolCalls.useTool(name))}
         icon={WrenchIcon}
-      ></ChainOfThoughtStep>
+      >
+        {trace}
+      </ChainOfThoughtStep>
     );
   }
 }
@@ -696,7 +704,7 @@ interface CoTReasoningStep extends GenericCoTStep<"reasoning"> {
 interface CoTToolCallStep extends GenericCoTStep<"toolCall"> {
   name: string;
   args: Record<string, unknown>;
-  result?: string;
+  result?: unknown;
 }
 
 type CoTStep = CoTReasoningStep | CoTToolCallStep;

@@ -267,6 +267,103 @@ export function extractTextFromMessage(message: Message) {
 }
 
 const THINK_TAG_RE = /<think>\s*([\s\S]*?)\s*<\/think>/g;
+const TOOL_CALL_BLOCK_RE =
+  /<\s*tool_call\b[^>]*>([\s\S]*?)(?:<\s*\/\s*tool_call\s*>|$)/gi;
+const FUNCTION_TAG_RE = /<\s*function\b([^>]*)>/gi;
+const FUNCTION_CLOSE_RE = /<\s*\/\s*function\s*>/i;
+const INVOKE_CLOSE_RE = /<\s*\/\s*invoke\s*>/i;
+const PARAMETER_OPEN_RE = /<\s*parameter\b([^>]*)>/gi;
+const PARAMETER_CLOSE_RE = /<\s*\/\s*parameter\s*>/i;
+const TAG_NAME_ATTR_RE = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const TAG_EQUALS_NAME_RE = /^\s*=\s*([^\s>]+)/s;
+
+type ParsedEmbeddedToolCall = {
+  name: string;
+  args: Record<string, string>;
+};
+
+function parseEmbeddedToolCalls(content: string) {
+  const toolCalls: ParsedEmbeddedToolCall[] = [];
+  const cleanContent = content
+    .replace(TOOL_CALL_BLOCK_RE, (_raw, inner: string) => {
+      toolCalls.push(...parseFunctionToolCalls(inner));
+      return "";
+    })
+    .trim();
+
+  return { cleanContent, toolCalls };
+}
+
+function parseFunctionToolCalls(inner: string): ParsedEmbeddedToolCall[] {
+  const calls: ParsedEmbeddedToolCall[] = [];
+  const functionMatches = [...inner.matchAll(FUNCTION_TAG_RE)];
+
+  for (const [index, functionMatch] of functionMatches.entries()) {
+    const name = tagIdentifier(functionMatch[1] ?? "");
+    if (!name) {
+      continue;
+    }
+
+    const sourceStart = (functionMatch.index ?? 0) + functionMatch[0].length;
+    const sourceEnd =
+      index + 1 < functionMatches.length
+        ? (functionMatches[index + 1]?.index ?? inner.length)
+        : inner.length;
+    let functionSource = inner.slice(sourceStart, sourceEnd);
+    const closeMatch = FUNCTION_CLOSE_RE.exec(functionSource);
+    if (closeMatch?.index !== undefined) {
+      functionSource = functionSource.slice(0, closeMatch.index);
+    }
+
+    calls.push({
+      name,
+      args: parseParameterArgs(functionSource),
+    });
+  }
+
+  return calls;
+}
+
+function parseParameterArgs(source: string): Record<string, string> {
+  const args: Record<string, string> = {};
+  const paramMatches = [...source.matchAll(PARAMETER_OPEN_RE)];
+
+  for (const [index, paramMatch] of paramMatches.entries()) {
+    const key = tagIdentifier(paramMatch[1] ?? "");
+    if (!key) {
+      continue;
+    }
+
+    const valueStart = (paramMatch.index ?? 0) + paramMatch[0].length;
+    const nextOpen =
+      index + 1 < paramMatches.length
+        ? (paramMatches[index + 1]?.index ?? source.length)
+        : source.length;
+    const closeMatch = PARAMETER_CLOSE_RE.exec(source.slice(valueStart));
+    const closeIndex =
+      closeMatch?.index !== undefined ? valueStart + closeMatch.index : -1;
+    const valueEnd =
+      closeIndex >= valueStart && closeIndex < nextOpen ? closeIndex : nextOpen;
+
+    args[key] = source
+      .slice(valueStart, valueEnd)
+      .replace(FUNCTION_CLOSE_RE, "")
+      .replace(INVOKE_CLOSE_RE, "")
+      .trim();
+  }
+
+  return args;
+}
+
+function tagIdentifier(attrs: string) {
+  const equalsMatch = TAG_EQUALS_NAME_RE.exec(attrs);
+  if (equalsMatch?.[1]) {
+    return equalsMatch[1].trim();
+  }
+
+  const nameMatch = TAG_NAME_ATTR_RE.exec(attrs);
+  return (nameMatch?.[1] ?? nameMatch?.[2] ?? nameMatch?.[3] ?? "").trim();
+}
 
 function splitInlineReasoning(content: string) {
   const reasoningParts: string[] = [];
@@ -295,10 +392,25 @@ function splitInlineReasoningFromAIMessage(message: Message) {
 
 export function extractContentFromMessage(message: Message) {
   if (typeof message.content === "string") {
-    return (
+    const rawContent =
       splitInlineReasoningFromAIMessage(message)?.content ??
-      message.content.trim()
-    );
+      message.content.trim();
+
+    if (message.type !== "ai") {
+      return rawContent;
+    }
+
+    const { cleanContent, toolCalls } = parseEmbeddedToolCalls(rawContent);
+    const inlineWrites = toolCalls
+      .filter((toolCall) => toolCall.name === "write_file")
+      .map((toolCall) => toolCall.args.content?.trim())
+      .filter((value): value is string => Boolean(value));
+
+    if (toolCalls.length === 0) {
+      return rawContent;
+    }
+
+    return [cleanContent, ...inlineWrites].filter(Boolean).join("\n\n").trim();
   }
   if (Array.isArray(message.content)) {
     return message.content
@@ -363,12 +475,7 @@ export function extractURLFromImageURLContent(
 
 export function hasContent(message: Message) {
   if (typeof message.content === "string") {
-    return (
-      (
-        splitInlineReasoningFromAIMessage(message)?.content ??
-        message.content.trim()
-      ).length > 0
-    );
+    return extractContentFromMessage(message).length > 0;
   }
   if (Array.isArray(message.content)) {
     return message.content.length > 0;
@@ -446,6 +553,17 @@ export function findToolCallResult(toolCallId: string, messages: Message[]) {
     }
   }
   return undefined;
+}
+
+export function extractEmbeddedToolCalls(message: Message) {
+  if (message.type !== "ai" || typeof message.content !== "string") {
+    return [];
+  }
+
+  const rawContent =
+    splitInlineReasoningFromAIMessage(message)?.content ??
+    message.content.trim();
+  return parseEmbeddedToolCalls(rawContent).toolCalls;
 }
 
 export function isHiddenFromUIMessage(message: Message) {

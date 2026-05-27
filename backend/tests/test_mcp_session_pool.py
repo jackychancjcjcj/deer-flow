@@ -210,6 +210,16 @@ def test_reset_session_pool():
     assert p1 is not p2
 
 
+def test_persistent_sessions_config_flag():
+    """MCP servers can opt out of persistent session wrapping."""
+    from deerflow.config.extensions_config import McpServerConfig
+    from deerflow.mcp.tools import _persistent_sessions_enabled
+
+    assert _persistent_sessions_enabled(McpServerConfig(command="x")) is True
+    assert _persistent_sessions_enabled(McpServerConfig(command="x", persistentSessions=False)) is False
+    assert _persistent_sessions_enabled(McpServerConfig(command="x", persistent_sessions="off")) is False
+
+
 # ---------------------------------------------------------------------------
 # Integration: _make_session_pool_tool uses the pool
 # ---------------------------------------------------------------------------

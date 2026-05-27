@@ -170,6 +170,28 @@ def _make_session_pool_tool(
     )
 
 
+def _persistent_sessions_enabled(server_config: Any) -> bool:
+    """Return whether a server should use DeerFlow's persistent MCP sessions."""
+    if server_config is None:
+        return True
+
+    raw_value = getattr(server_config, "persistent_sessions", None)
+    if raw_value is None:
+        raw_value = getattr(server_config, "persistentSessions", None)
+    if raw_value is None:
+        raw_value = (getattr(server_config, "model_extra", None) or {}).get("persistentSessions")
+    if raw_value is None:
+        raw_value = (getattr(server_config, "model_extra", None) or {}).get("persistent_sessions")
+
+    if raw_value is None:
+        return True
+    if isinstance(raw_value, bool):
+        return raw_value
+    if isinstance(raw_value, str):
+        return raw_value.strip().lower() not in {"0", "false", "no", "off"}
+    return bool(raw_value)
+
+
 async def get_mcp_tools() -> list[BaseTool]:
     """Get all tools from enabled MCP servers.
 
@@ -259,7 +281,8 @@ async def get_mcp_tools() -> list[BaseTool]:
                     tool_server = name
                     break
 
-            if tool_server is not None:
+            server_config = extensions_config.mcp_servers.get(tool_server) if tool_server is not None else None
+            if tool_server is not None and _persistent_sessions_enabled(server_config):
                 wrapped_tools.append(_make_session_pool_tool(tool, tool_server, servers_config[tool_server], tool_interceptors))
             else:
                 wrapped_tools.append(tool)

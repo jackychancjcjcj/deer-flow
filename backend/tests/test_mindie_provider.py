@@ -12,7 +12,10 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from deerflow.models.mindie_provider import (
     MindIEChatModel,
     _fix_messages,
+    _force_visible_final_response_kwargs,
     _parse_xml_tool_call_to_dict,
+    _strip_leaked_internal_tags,
+    _tool_result_allows_final_text_stream,
 )
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -151,6 +154,17 @@ class TestFixMessages:
         assert isinstance(result[0], HumanMessage)
         assert "result" in result[0].content
 
+    def test_terminal_tool_message_requests_visible_final_answer(self):
+        msg = ToolMessage(
+            content='{"ok": true, "final_response_streamable": true}',
+            tool_call_id="call_xyz",
+        )
+        result = _fix_messages([msg])
+
+        assert isinstance(result[0], HumanMessage)
+        assert "/no_think" in result[0].content
+        assert "final user-facing answer" in result[0].content
+
     # ── Mixed message list ────────────────────────────────────────────────────
 
     def test_mixed_message_types_ordering_preserved(self):
@@ -200,6 +214,98 @@ class TestParseXmlToolCalls:
         assert len(calls) == 2
         assert calls[0]["name"] == "a"
         assert calls[1]["name"] == "b"
+
+    def test_invoke_wrapped_name_attributes_are_parsed(self):
+        content = (
+            "<tool_call>\n"
+            "<invoke>\n"
+            '<function name="chuanliu_search_location_knowledge">\n'
+            '<parameter name="query">crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义</parameter>\n'
+            '<parameter name="top_k">5</parameter>\n'
+            '<parameter name="include_content">true</parameter>\n'
+            "</function>\n"
+            "</invoke>\n"
+            "</tool_call>"
+        )
+        clean, calls = _parse_xml_tool_call_to_dict(content)
+        assert clean == ""
+        assert len(calls) == 1
+        assert calls[0]["name"] == "chuanliu_search_location_knowledge"
+        assert calls[0]["args"] == {
+            "query": "crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义",
+            "top_k": 5,
+            "include_content": True,
+        }
+
+    def test_unclosed_adjacent_invoke_tool_calls_are_parsed(self):
+        content = (
+            "<tool_call>\n"
+            "<invoke>\n"
+            '<function name="chuanliu_search_location_knowledge">\n'
+            '<parameter name="query">crowd-insight-api OD统计 客流 驻留 复访率 IMSI bitmap 口径定义</parameter>\n'
+            '<parameter name="top_k">5</parameter>\n'
+            '<parameter name="include_content">true</parameter>\n'
+            "</function>\n\n"
+            "<tool_call>\n"
+            "<invoke>\n"
+            '<function name="chuanliu_search_location_knowledge">\n'
+            '<parameter name="query">dwell-algorithm-logic 有效驻留 od-statistics 分流虹吸 cannibalization</parameter>\n'
+            '<parameter name="top_k">5</parameter>\n'
+            '<parameter name="include_content">true</parameter>\n'
+            "</function>"
+        )
+        clean, calls = _parse_xml_tool_call_to_dict(content)
+        assert clean == ""
+        assert len(calls) == 2
+        assert [call["name"] for call in calls] == [
+            "chuanliu_search_location_knowledge",
+            "chuanliu_search_location_knowledge",
+        ]
+        assert calls[0]["args"]["query"].startswith("crowd-insight-api")
+        assert calls[1]["args"]["query"].startswith("dwell-algorithm-logic")
+
+    def test_multiple_functions_in_one_tool_call_are_parsed(self):
+        content = (
+            "好的，开始执行。\n"
+            "<tool_call>"
+            "<function=chuanliu_check_data_availability>"
+            '<parameter=regions>["天河城","正佳广场","太古汇"]</parameter>'
+            "<parameter=time_range>2026-05-01至2026-05-19</parameter>"
+            '<parameter=indicators>["OD分流","客流总量"]</parameter>'
+            "</function>"
+            "<function=chuanliu_run_location_analysis>"
+            "<parameter=case_id>tianhe_mall_upgrade_2026_may</parameter>"
+            "<parameter=confirmed>true</parameter>"
+            "</function>"
+            "</tool_call>"
+        )
+        clean, calls = _parse_xml_tool_call_to_dict(content)
+        assert clean == "好的，开始执行。"
+        assert len(calls) == 2
+        assert calls[0]["name"] == "chuanliu_check_data_availability"
+        assert calls[0]["args"]["regions"] == ["天河城", "正佳广场", "太古汇"]
+        assert calls[0]["args"]["indicators"] == ["OD分流", "客流总量"]
+        assert calls[1]["name"] == "chuanliu_run_location_analysis"
+        assert calls[1]["args"] == {"case_id": "tianhe_mall_upgrade_2026_may", "confirmed": True}
+
+    def test_unclosed_tool_call_and_parameter_are_parsed(self):
+        content = (
+            "好的，按确认范围执行。\n"
+            "<tool_call> <function=chuanliu_check_data_availability>"
+            '<parameter=regions>["天河城","正佳广场"]</parameter>'
+            "<parameter=time_range>2026-05-01至2026-05-19</parameter>"
+            '<parameter=indicators>["OD分流","客流总量"]</function>'
+            "<function=chuanliu_run_location_analysis>"
+            "<parameter=case_id>tianhe_mall_upgrade_2026_may</parameter>"
+            "<parameter=confirmed> true </parameter></function>"
+        )
+        clean, calls = _parse_xml_tool_call_to_dict(content)
+        assert clean == "好的，按确认范围执行。"
+        assert len(calls) == 2
+        assert calls[0]["name"] == "chuanliu_check_data_availability"
+        assert calls[0]["args"]["indicators"] == ["OD分流", "客流总量"]
+        assert calls[1]["name"] == "chuanliu_run_location_analysis"
+        assert calls[1]["args"]["confirmed"] is True
 
     def test_nested_tool_call_blocks_do_not_break_parsing(self):
         content = "<tool_call><function=outer><parameter=q>1</parameter><tool_call><function=inner><parameter=x>2</parameter></function></tool_call></function></tool_call>"
@@ -256,6 +362,26 @@ class TestParseXmlToolCalls:
         _, calls = _parse_xml_tool_call_to_dict(content)
         assert calls[0]["name"] == "fn<&>"
         assert calls[0]["args"]["k<&>"] == "v<&>"
+
+    def test_strip_leaked_context_tags(self):
+        assert _strip_leaked_internal_tags("hello</context>") == "hello"
+        assert _strip_leaked_internal_tags("<context>hello</context>") == "hello"
+
+    def test_whitespace_tolerant_tags_are_parsed(self):
+        content = "<tool_call> <function = write_file> <parameter = path>/tmp/a.md</parameter> <parameter = content># Title</parameter> </function> </tool_call>"
+        clean, calls = _parse_xml_tool_call_to_dict(content)
+        assert clean == ""
+        assert len(calls) == 1
+        assert calls[0]["name"] == "write_file"
+        assert calls[0]["args"] == {"path": "/tmp/a.md", "content": "# Title"}
+
+    def test_multiline_content_param_preserved(self):
+        content = "Preparing report.\n<tool_call><function=write_file><parameter=path>/tmp/report.md</parameter><parameter=content># Report\n\nLine 1\nLine 2</parameter></function></tool_call>"
+        clean, calls = _parse_xml_tool_call_to_dict(content)
+        assert clean == "Preparing report."
+        assert len(calls) == 1
+        assert calls[0]["args"]["path"] == "/tmp/report.md"
+        assert calls[0]["args"]["content"] == "# Report\n\nLine 1\nLine 2"
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -438,6 +564,77 @@ class TestAStream:
             chunks = await self._collect(model._astream([HumanMessage(content="x")]))
 
         assert chunks[0].message.content == "a\nb"
+
+    def test_tool_result_allows_final_text_stream_marker(self):
+        messages = [
+            HumanMessage(content="q"),
+            ToolMessage(
+                content='{"ok": true, "final_response_streamable": true}',
+                tool_call_id="call_1",
+            ),
+        ]
+
+        assert _tool_result_allows_final_text_stream(messages) is True
+
+    def test_force_visible_final_response_disables_qwen_thinking(self):
+        kwargs = _force_visible_final_response_kwargs({"tool_choice": "auto"})
+
+        assert kwargs["tool_choice"] == "auto"
+        assert kwargs["extra_body"] == {"enable_thinking": False}
+
+    def test_force_visible_final_response_preserves_explicit_extra_body(self):
+        kwargs = _force_visible_final_response_kwargs(
+            {
+                "extra_body": {
+                    "foo": "bar",
+                    "chat_template_kwargs": {
+                        "foo": "baz",
+                    },
+                }
+            }
+        )
+
+        assert kwargs["extra_body"] == {
+            "enable_thinking": False,
+            "foo": "bar",
+            "chat_template_kwargs": {
+                "enable_thinking": False,
+                "foo": "baz",
+            },
+        }
+
+    @pytest.mark.asyncio
+    async def test_marked_tool_result_streams_without_tools(self):
+        from langchain_core.messages import AIMessageChunk
+        from langchain_core.outputs import ChatGenerationChunk
+
+        captured_kwargs = {}
+
+        async def fake_stream(*args, **kwargs):
+            captured_kwargs.update(kwargs)
+            yield ChatGenerationChunk(message=AIMessageChunk(content="streamed"))
+
+        messages = [
+            HumanMessage(content="q"),
+            ToolMessage(
+                content='{"ok": true, "final_response_streamable": true}',
+                tool_call_id="call_1",
+            ),
+        ]
+        with patch("deerflow.models.mindie_provider.ChatOpenAI._astream", side_effect=fake_stream), patch.object(MindIEChatModel, "__init__", return_value=None):
+            model = MindIEChatModel.__new__(MindIEChatModel)
+            chunks = await self._collect(
+                model._astream(
+                    messages,
+                    tools=[{"type": "function", "function": {"name": "dummy"}}],
+                    tool_choice="auto",
+                )
+            )
+
+        assert chunks[0].message.content == "streamed"
+        assert "tools" not in captured_kwargs
+        assert "tool_choice" not in captured_kwargs
+        assert captured_kwargs["extra_body"]["enable_thinking"] is False
 
     @pytest.mark.asyncio
     async def test_with_tools_fake_streams_text_in_chunks(self):
