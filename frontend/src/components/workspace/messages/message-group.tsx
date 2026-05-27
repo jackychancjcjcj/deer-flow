@@ -11,7 +11,6 @@ import {
   NotebookPenIcon,
   SearchIcon,
   SquareTerminalIcon,
-  WrenchIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -32,7 +31,6 @@ import {
   findToolCallResult,
 } from "@/core/messages/utils";
 import { useRehypeSplitWordsIntoSpans } from "@/core/rehype";
-import { hasExecutionTrace } from "@/core/tools/execution-trace";
 import { extractTitleFromMarkdown } from "@/core/utils/markdown";
 import { env } from "@/env";
 import { cn } from "@/lib/utils";
@@ -41,9 +39,8 @@ import { useArtifacts } from "../artifacts";
 import { FlipDisplay } from "../flip-display";
 import { Tooltip } from "../tooltip";
 
-import { ChuanliuToolCall } from "./chuanliu-tool-call";
 import { MarkdownContent } from "./markdown-content";
-import { ToolExecutionTrace } from "./tool-execution-trace";
+import { StructuredToolCall } from "./structured-tool-call";
 
 export function MessageGroup({
   className,
@@ -671,22 +668,18 @@ function ToolCall({
         icon={ListTodoIcon}
       ></ChainOfThoughtStep>
     );
-  } else if (name.startsWith("chuanliu_")) {
-    return <ChuanliuToolCall id={id} name={name} args={args} result={result} />;
   } else {
     const description: string | undefined = (args as { description: string })
       ?.description;
-    const trace = hasExecutionTrace(result) ? (
-      <ToolExecutionTrace value={result} />
-    ) : null;
     return (
-      <ChainOfThoughtStep
-        key={id}
-        label={resolveLabel(description ?? t.toolCalls.useTool(name))}
-        icon={WrenchIcon}
-      >
-        {trace}
-      </ChainOfThoughtStep>
+      <StructuredToolCall
+        id={id}
+        name={name}
+        args={args}
+        result={result}
+        fallbackLabel={description ?? t.toolCalls.useTool(name)}
+        renderLabel={resolveLabel}
+      />
     );
   }
 }
