@@ -5,7 +5,6 @@ import {
   CheckIcon,
   GraduationCapIcon,
   LightbulbIcon,
-  ListTodoIcon,
   PaperclipIcon,
   PlusIcon,
   SparklesIcon,
@@ -397,12 +396,18 @@ export function InputBox({
 
   const handleSlashSkillSelect = useCallback(
     (skillName: string) => {
-      textInput.setInput(formatSkillDeclaration(skillName));
+      const declaration = formatSkillDeclaration(skillName);
+      textInput.setInput(declaration);
       setTimeout(() => {
         const textarea = document.querySelector<HTMLTextAreaElement>(
           "textarea[name='message']",
         );
-        textarea?.focus();
+        if (!textarea) {
+          return;
+        }
+        textarea.focus();
+        const cursorPosition = declaration.length;
+        textarea.setSelectionRange(cursorPosition, cursorPosition);
       }, 0);
     },
     [textInput],
@@ -594,7 +599,6 @@ export function InputBox({
         <SlashSkillMenu
           skills={slashSkills}
           loading={skillsLoading}
-          query={slashQuery ?? ""}
           selectedIndex={slashSelectedIndex}
           onSelect={handleSlashSkillSelect}
         />
@@ -1016,38 +1020,23 @@ export function InputBox({
 function SlashSkillMenu({
   skills,
   loading,
-  query,
   selectedIndex,
   onSelect,
 }: {
   skills: Skill[];
   loading: boolean;
-  query: string;
   selectedIndex: number;
   onSelect: (skillName: string) => void;
 }) {
   const { t } = useI18n();
-  const showSkillCommand = "skill".startsWith(query.toLowerCase());
 
   return (
     <div className="absolute bottom-full left-0 z-30 mb-2 w-full px-2">
       <div className="bg-popover text-popover-foreground border-border mx-auto max-h-88 w-full max-w-3xl overflow-hidden rounded-xl border shadow-xl">
         <div className="max-h-88 overflow-y-auto p-1.5">
-          {showSkillCommand && (
-            <>
-              <SlashMenuItem
-                active={false}
-                description={t.inputBox.slashCommandSkillDescription}
-                icon={<ListTodoIcon className="size-4" />}
-                label="/skill"
-                meta={t.inputBox.slashMenuCommandScope}
-                onSelect={() => undefined}
-              />
-              <div className="text-muted-foreground px-2 py-1.5 text-xs font-medium">
-                {t.inputBox.slashMenuSkillsHeading}
-              </div>
-            </>
-          )}
+          <div className="text-muted-foreground px-2 py-1.5 text-xs font-medium">
+            {t.inputBox.slashMenuSkillsHeading}
+          </div>
           {loading ? (
             <div className="text-muted-foreground px-3 py-2 text-sm">
               {t.inputBox.slashMenuLoading}

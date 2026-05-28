@@ -95,8 +95,6 @@ export interface Translations {
     followupConfirmReplace: string;
     slashMenuTitle: string;
     slashMenuSkillsHeading: string;
-    slashMenuCommandScope: string;
-    slashCommandSkillDescription: string;
     slashMenuLoading: string;
     slashMenuNoMatches: string;
     slashMenuUseSkill: string;

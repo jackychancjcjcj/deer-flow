@@ -112,8 +112,6 @@ export const zhCN: Translations = {
     followupConfirmReplace: "替换并发送",
     slashMenuTitle: "选择要使用的 Skill",
     slashMenuSkillsHeading: "技能",
-    slashMenuCommandScope: "命令",
-    slashCommandSkillDescription: "选择一个 Skill 处理下一条请求",
     slashMenuLoading: "正在加载 Skills...",
     slashMenuNoMatches: "没有匹配的已启用 Skill",
     slashMenuUseSkill: "使用此 Skill 处理下一条请求",

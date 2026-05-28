@@ -117,8 +117,6 @@ export const enUS: Translations = {
     followupConfirmReplace: "Replace & send",
     slashMenuTitle: "Choose a Skill",
     slashMenuSkillsHeading: "Skills",
-    slashMenuCommandScope: "Command",
-    slashCommandSkillDescription: "Choose a Skill for the next request",
     slashMenuLoading: "Loading Skills...",
     slashMenuNoMatches: "No enabled Skill matches",
     slashMenuUseSkill: "Use this Skill for the next request",
