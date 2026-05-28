@@ -20,6 +20,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type KeyboardEvent,
 } from "react";
 
 import {
@@ -59,6 +60,8 @@ import { fetch } from "@/core/api/fetcher";
 import { getBackendBaseURL } from "@/core/config";
 import { useI18n } from "@/core/i18n/hooks";
 import { useModels } from "@/core/models/hooks";
+import { useSkills } from "@/core/skills/hooks";
+import type { Skill } from "@/core/skills/type";
 import type { AgentThreadContext } from "@/core/threads";
 import { textOfMessage } from "@/core/threads/utils";
 import { cn } from "@/lib/utils";
@@ -85,6 +88,31 @@ import { ModeHoverGuide } from "./mode-hover-guide";
 import { Tooltip } from "./tooltip";
 
 type InputMode = "flash" | "thinking" | "pro" | "ultra";
+
+function normalizeSlashSkillQuery(query: string): string {
+  const lowerQuery = query.toLowerCase();
+  if ("skill".startsWith(lowerQuery)) {
+    return "";
+  }
+  if (lowerQuery.startsWith("skill:")) {
+    return query.slice("skill:".length).toLowerCase();
+  }
+  return lowerQuery;
+}
+
+function filterSlashSkills(skills: Skill[], query: string): Skill[] {
+  return skills
+    .filter((skill) => skill.enabled)
+    .filter((skill) => {
+      if (!query) {
+        return true;
+      }
+      const haystack =
+        `${skill.name} ${skill.description} ${skill.category}`.toLowerCase();
+      return haystack.includes(query);
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 function getResolvedMode(
   mode: InputMode | undefined,
@@ -151,9 +179,11 @@ export function InputBox({
   const searchParams = useSearchParams();
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const { models } = useModels();
+  const { skills, isLoading: skillsLoading } = useSkills();
   const { thread, isMock } = useThread();
   const { textInput } = usePromptInputController();
   const promptRootRef = useRef<HTMLDivElement | null>(null);
+  const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
 
   const [followups, setFollowups] = useState<string[]>([]);
   const [followupsHidden, setFollowupsHidden] = useState(false);
@@ -353,6 +383,104 @@ export function InputBox({
     !followupsHidden &&
     (followupsLoading || followups.length > 0);
 
+  const slashQuery = useMemo(() => {
+    const value = textInput.value ?? "";
+    if (!value.startsWith("/")) {
+      return null;
+    }
+    const token = value.slice(1);
+    if (/\s/.test(token)) {
+      return null;
+    }
+    return token;
+  }, [textInput.value]);
+
+  const normalizedSlashQuery = useMemo(
+    () => (slashQuery === null ? null : normalizeSlashSkillQuery(slashQuery)),
+    [slashQuery],
+  );
+
+  const slashSkills = useMemo(
+    () =>
+      normalizedSlashQuery === null
+        ? []
+        : filterSlashSkills(skills, normalizedSlashQuery),
+    [normalizedSlashQuery, skills],
+  );
+
+  const slashMenuOpen =
+    slashQuery !== null && status !== "streaming" && !disabled;
+
+  const handleSlashSkillSelect = useCallback(
+    (skillName: string) => {
+      textInput.setInput(`/skill:${skillName} `);
+      setTimeout(() => {
+        const textarea = document.querySelector<HTMLTextAreaElement>(
+          "textarea[name='message']",
+        );
+        textarea?.focus();
+      }, 0);
+    },
+    [textInput],
+  );
+
+  const handleTextareaKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (!slashMenuOpen) {
+        return;
+      }
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSlashSelectedIndex((index) =>
+          slashSkills.length === 0 ? 0 : (index + 1) % slashSkills.length,
+        );
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSlashSelectedIndex((index) =>
+          slashSkills.length === 0
+            ? 0
+            : (index - 1 + slashSkills.length) % slashSkills.length,
+        );
+        return;
+      }
+
+      if (e.key === "Enter" || e.key === "Tab") {
+        if (slashSkills.length === 0) {
+          return;
+        }
+        e.preventDefault();
+        const selectedSkillName = (
+          slashSkills[slashSelectedIndex] ?? slashSkills[0]
+        )?.name;
+        if (!selectedSkillName) {
+          return;
+        }
+        handleSlashSkillSelect(selectedSkillName);
+        return;
+      }
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        textInput.setInput("");
+      }
+    },
+    [
+      handleSlashSkillSelect,
+      slashMenuOpen,
+      slashSelectedIndex,
+      slashSkills,
+      textInput,
+    ],
+  );
+
+  useEffect(() => {
+    setSlashSelectedIndex(0);
+  }, [normalizedSlashQuery]);
+
   useEffect(() => {
     onFollowupsVisibilityChange?.(showFollowups);
   }, [onFollowupsVisibilityChange, showFollowups]);
@@ -478,6 +606,14 @@ export function InputBox({
           </div>
         </div>
       )}
+      {slashMenuOpen && (
+        <SlashSkillMenu
+          skills={slashSkills}
+          loading={skillsLoading}
+          selectedIndex={slashSelectedIndex}
+          onSelect={handleSlashSkillSelect}
+        />
+      )}
       <PromptInput
         className={cn(
           "bg-background/85 rounded-2xl backdrop-blur-sm transition-all duration-300 ease-out *:data-[slot='input-group']:rounded-2xl",
@@ -506,6 +642,7 @@ export function InputBox({
             placeholder={t.inputBox.placeholder}
             autoFocus={autoFocus}
             defaultValue={initialValue}
+            onKeyDown={handleTextareaKeyDown}
           />
         </PromptInputBody>
         <PromptInputFooter className="flex">
@@ -887,6 +1024,64 @@ export function InputBox({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function SlashSkillMenu({
+  skills,
+  loading,
+  selectedIndex,
+  onSelect,
+}: {
+  skills: Skill[];
+  loading: boolean;
+  selectedIndex: number;
+  onSelect: (skillName: string) => void;
+}) {
+  const { t } = useI18n();
+
+  return (
+    <div className="absolute bottom-full left-0 z-30 mb-2 w-full px-2">
+      <div className="bg-popover text-popover-foreground border-border mx-auto max-h-72 w-full max-w-2xl overflow-hidden rounded-lg border shadow-lg">
+        <div className="border-border text-muted-foreground flex items-center gap-2 border-b px-3 py-2 text-xs font-medium">
+          <SparklesIcon className="size-3.5" />
+          {t.inputBox.slashMenuTitle}
+        </div>
+        <div className="max-h-60 overflow-y-auto p-1">
+          {loading ? (
+            <div className="text-muted-foreground px-3 py-2 text-sm">
+              {t.inputBox.slashMenuLoading}
+            </div>
+          ) : skills.length > 0 ? (
+            skills.map((skill, index) => (
+              <button
+                key={skill.name}
+                className={cn(
+                  "hover:bg-accent hover:text-accent-foreground flex w-full cursor-pointer items-start gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors",
+                  index === selectedIndex && "bg-accent text-accent-foreground",
+                )}
+                type="button"
+                onClick={() => onSelect(skill.name)}
+              >
+                <SparklesIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">
+                    /skill:{skill.name}
+                  </span>
+                  <span className="text-muted-foreground line-clamp-2 block text-xs">
+                    {skill.description || t.inputBox.slashMenuUseSkill}
+                  </span>
+                </span>
+              </button>
+            ))
+          ) : (
+            <div className="text-muted-foreground px-3 py-2 text-sm">
+              {t.inputBox.slashMenuNoMatches}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

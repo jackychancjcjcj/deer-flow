@@ -616,6 +616,11 @@ You have access to skills that provide optimized workflows for specific tasks. E
 4. Load referenced resources only when needed during execution
 5. Follow the skill's instructions precisely
 
+**Explicit Skill Invocation:**
+- If the user message starts with `/skill:<skill_name>`, treat it as an explicit request to use that skill.
+- Match `<skill_name>` against the available skill names below, immediately load the matched skill file, and use the remaining message text after the first whitespace as the task request.
+- If no available skill matches `<skill_name>`, say that the requested skill is unavailable and continue with the closest applicable enabled skill only if the user's task clearly matches it.
+
 **Skills are located at:** {container_base_path}
 {skill_evolution_section}
 {skills_list}

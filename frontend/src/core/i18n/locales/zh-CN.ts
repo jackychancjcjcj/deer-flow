@@ -110,6 +110,10 @@ export const zhCN: Translations = {
     followupConfirmDescription: "当前输入框已有内容，选择发送方式。",
     followupConfirmAppend: "追加并发送",
     followupConfirmReplace: "替换并发送",
+    slashMenuTitle: "选择要使用的 Skill",
+    slashMenuLoading: "正在加载 Skills...",
+    slashMenuNoMatches: "没有匹配的已启用 Skill",
+    slashMenuUseSkill: "使用此 Skill 处理下一条请求",
     suggestions: [
       {
         suggestion: "写作",

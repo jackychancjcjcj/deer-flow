@@ -93,6 +93,10 @@ export interface Translations {
     followupConfirmDescription: string;
     followupConfirmAppend: string;
     followupConfirmReplace: string;
+    slashMenuTitle: string;
+    slashMenuLoading: string;
+    slashMenuNoMatches: string;
+    slashMenuUseSkill: string;
     suggestions: {
       suggestion: string;
       prompt: string;

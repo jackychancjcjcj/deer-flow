@@ -115,6 +115,10 @@ export const enUS: Translations = {
       "You already have text in the input. Choose how to send it.",
     followupConfirmAppend: "Append & send",
     followupConfirmReplace: "Replace & send",
+    slashMenuTitle: "Choose a Skill",
+    slashMenuLoading: "Loading Skills...",
+    slashMenuNoMatches: "No enabled Skill matches",
+    slashMenuUseSkill: "Use this Skill for the next request",
     suggestions: [
       {
         suggestion: "Write",
