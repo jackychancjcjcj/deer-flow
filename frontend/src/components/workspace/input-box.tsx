@@ -5,6 +5,7 @@ import {
   CheckIcon,
   GraduationCapIcon,
   LightbulbIcon,
+  ListTodoIcon,
   PaperclipIcon,
   PlusIcon,
   SparklesIcon,
@@ -21,6 +22,7 @@ import {
   useState,
   type ComponentProps,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 
 import {
@@ -60,6 +62,13 @@ import { fetch } from "@/core/api/fetcher";
 import { getBackendBaseURL } from "@/core/config";
 import { useI18n } from "@/core/i18n/hooks";
 import { useModels } from "@/core/models/hooks";
+import {
+  filterSkillsForSlashMenu,
+  formatSkillDeclaration,
+  getSkillCategoryLabel,
+  getSkillDisplayName,
+  normalizeSlashSkillQuery,
+} from "@/core/skills/declaration";
 import { useSkills } from "@/core/skills/hooks";
 import type { Skill } from "@/core/skills/type";
 import type { AgentThreadContext } from "@/core/threads";
@@ -88,31 +97,6 @@ import { ModeHoverGuide } from "./mode-hover-guide";
 import { Tooltip } from "./tooltip";
 
 type InputMode = "flash" | "thinking" | "pro" | "ultra";
-
-function normalizeSlashSkillQuery(query: string): string {
-  const lowerQuery = query.toLowerCase();
-  if ("skill".startsWith(lowerQuery)) {
-    return "";
-  }
-  if (lowerQuery.startsWith("skill:")) {
-    return query.slice("skill:".length).toLowerCase();
-  }
-  return lowerQuery;
-}
-
-function filterSlashSkills(skills: Skill[], query: string): Skill[] {
-  return skills
-    .filter((skill) => skill.enabled)
-    .filter((skill) => {
-      if (!query) {
-        return true;
-      }
-      const haystack =
-        `${skill.name} ${skill.description} ${skill.category}`.toLowerCase();
-      return haystack.includes(query);
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
 
 function getResolvedMode(
   mode: InputMode | undefined,
@@ -404,7 +388,7 @@ export function InputBox({
     () =>
       normalizedSlashQuery === null
         ? []
-        : filterSlashSkills(skills, normalizedSlashQuery),
+        : filterSkillsForSlashMenu(skills, normalizedSlashQuery),
     [normalizedSlashQuery, skills],
   );
 
@@ -413,7 +397,7 @@ export function InputBox({
 
   const handleSlashSkillSelect = useCallback(
     (skillName: string) => {
-      textInput.setInput(`/skill:${skillName} `);
+      textInput.setInput(formatSkillDeclaration(skillName));
       setTimeout(() => {
         const textarea = document.querySelector<HTMLTextAreaElement>(
           "textarea[name='message']",
@@ -610,6 +594,7 @@ export function InputBox({
         <SlashSkillMenu
           skills={slashSkills}
           loading={skillsLoading}
+          query={slashQuery ?? ""}
           selectedIndex={slashSelectedIndex}
           onSelect={handleSlashSkillSelect}
         />
@@ -1031,49 +1016,54 @@ export function InputBox({
 function SlashSkillMenu({
   skills,
   loading,
+  query,
   selectedIndex,
   onSelect,
 }: {
   skills: Skill[];
   loading: boolean;
+  query: string;
   selectedIndex: number;
   onSelect: (skillName: string) => void;
 }) {
   const { t } = useI18n();
+  const showSkillCommand = "skill".startsWith(query.toLowerCase());
 
   return (
     <div className="absolute bottom-full left-0 z-30 mb-2 w-full px-2">
-      <div className="bg-popover text-popover-foreground border-border mx-auto max-h-72 w-full max-w-2xl overflow-hidden rounded-lg border shadow-lg">
-        <div className="border-border text-muted-foreground flex items-center gap-2 border-b px-3 py-2 text-xs font-medium">
-          <SparklesIcon className="size-3.5" />
-          {t.inputBox.slashMenuTitle}
-        </div>
-        <div className="max-h-60 overflow-y-auto p-1">
+      <div className="bg-popover text-popover-foreground border-border mx-auto max-h-88 w-full max-w-3xl overflow-hidden rounded-xl border shadow-xl">
+        <div className="max-h-88 overflow-y-auto p-1.5">
+          {showSkillCommand && (
+            <>
+              <SlashMenuItem
+                active={false}
+                description={t.inputBox.slashCommandSkillDescription}
+                icon={<ListTodoIcon className="size-4" />}
+                label="/skill"
+                meta={t.inputBox.slashMenuCommandScope}
+                onSelect={() => undefined}
+              />
+              <div className="text-muted-foreground px-2 py-1.5 text-xs font-medium">
+                {t.inputBox.slashMenuSkillsHeading}
+              </div>
+            </>
+          )}
           {loading ? (
             <div className="text-muted-foreground px-3 py-2 text-sm">
               {t.inputBox.slashMenuLoading}
             </div>
           ) : skills.length > 0 ? (
             skills.map((skill, index) => (
-              <button
+              <SlashMenuItem
                 key={skill.name}
-                className={cn(
-                  "hover:bg-accent hover:text-accent-foreground flex w-full cursor-pointer items-start gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors",
-                  index === selectedIndex && "bg-accent text-accent-foreground",
-                )}
-                type="button"
-                onClick={() => onSelect(skill.name)}
-              >
-                <SparklesIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">
-                    /skill:{skill.name}
-                  </span>
-                  <span className="text-muted-foreground line-clamp-2 block text-xs">
-                    {skill.description || t.inputBox.slashMenuUseSkill}
-                  </span>
-                </span>
-              </button>
+                active={index === selectedIndex}
+                description={skill.description || t.inputBox.slashMenuUseSkill}
+                icon={<SparklesIcon className="size-4" />}
+                label={getSkillDisplayName(skill)}
+                meta={getSkillCategoryLabel(skill)}
+                value={formatSkillDeclaration(skill.name).trim()}
+                onSelect={() => onSelect(skill.name)}
+              />
             ))
           ) : (
             <div className="text-muted-foreground px-3 py-2 text-sm">
@@ -1083,6 +1073,51 @@ function SlashSkillMenu({
         </div>
       </div>
     </div>
+  );
+}
+
+function SlashMenuItem({
+  active,
+  description,
+  icon,
+  label,
+  meta,
+  value,
+  onSelect,
+}: {
+  active: boolean;
+  description: string;
+  icon: ReactNode;
+  label: string;
+  meta: string;
+  value?: string;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      className={cn(
+        "hover:bg-accent hover:text-accent-foreground flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors",
+        active && "bg-accent text-accent-foreground",
+      )}
+      type="button"
+      onClick={onSelect}
+    >
+      <span className="text-muted-foreground flex size-4 shrink-0 items-center justify-center">
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="shrink-0 font-medium">{label}</span>
+        <span className="text-muted-foreground truncate text-xs">
+          {description}
+        </span>
+      </span>
+      {value && (
+        <span className="text-muted-foreground hidden shrink-0 font-mono text-[11px] sm:block">
+          {value}
+        </span>
+      )}
+      <span className="text-muted-foreground shrink-0 text-xs">{meta}</span>
+    </button>
   );
 }
 

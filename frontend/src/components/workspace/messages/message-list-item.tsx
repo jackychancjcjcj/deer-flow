@@ -2,6 +2,7 @@ import type { Message } from "@langchain/langgraph-sdk";
 import {
   FileIcon,
   Loader2Icon,
+  SparklesIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
 } from "lucide-react";
@@ -44,6 +45,11 @@ import {
   type FileInMessage,
 } from "@/core/messages/utils";
 import { useRehypeSplitWordsIntoSpans } from "@/core/rehype";
+import {
+  getSkillDisplayName,
+  parseSkillDeclaration,
+  stripSkillDeclaration,
+} from "@/core/skills/declaration";
 import { humanMessagePlugins } from "@/core/streamdown";
 import { cn } from "@/lib/utils";
 
@@ -259,9 +265,17 @@ function MessageContent_({
     return files as FileInMessage[];
   }, [message.additional_kwargs?.files, rawContent]);
 
+  const skillDeclaration = useMemo(() => {
+    if (!isHuman || !rawContent) {
+      return null;
+    }
+    return parseSkillDeclaration(stripUploadedFilesTag(rawContent));
+  }, [isHuman, rawContent]);
+
   const contentToDisplay = useMemo(() => {
     if (isHuman) {
-      return rawContent ? stripUploadedFilesTag(rawContent) : "";
+      const humanContent = rawContent ? stripUploadedFilesTag(rawContent) : "";
+      return stripSkillDeclaration(humanContent);
     }
     return rawContent ?? "";
   }, [rawContent, isHuman]);
@@ -313,6 +327,17 @@ function MessageContent_({
     return (
       <div className={cn("ml-auto flex flex-col gap-2", className)}>
         {filesList}
+        {skillDeclaration && (
+          <div className="flex justify-end">
+            <Badge
+              variant="secondary"
+              className="rounded-md px-2 py-0.5 text-xs font-normal"
+            >
+              <SparklesIcon className="size-3" />
+              Skill {getSkillDisplayName(skillDeclaration.skillName)}
+            </Badge>
+          </div>
+        )}
         {messageResponse && (
           <AIElementMessageContent className="w-fit">
             {messageResponse}
