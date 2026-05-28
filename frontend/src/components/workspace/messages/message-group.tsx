@@ -1,6 +1,7 @@
 import type { Message } from "@langchain/langgraph-sdk";
 import {
   BookOpenTextIcon,
+  ChevronRightIcon,
   ChevronUp,
   CoinsIcon,
   FolderOpenIcon,
@@ -23,6 +24,11 @@ import {
 } from "@/components/ai-elements/chain-of-thought";
 import { CodeBlock } from "@/components/ai-elements/code-block";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { useI18n } from "@/core/i18n/hooks";
 import { formatTokenCount } from "@/core/messages/usage";
 import type { TokenDebugStep } from "@/core/messages/usage-model";
@@ -56,7 +62,7 @@ export function MessageGroup({
   showTokenDebugSummaries?: boolean;
 }) {
   const { t } = useI18n();
-  const [showAbove, setShowAbove] = useState(true);
+  const [showAbove, setShowAbove] = useState(false);
   const [showLastThinking, setShowLastThinking] = useState(
     env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true",
   );
@@ -642,14 +648,7 @@ function ToolCall({
         label={resolveLabel(description)}
         icon={SquareTerminalIcon}
       >
-        {command && (
-          <CodeBlock
-            className="mx-0 cursor-pointer border-none px-0"
-            showLineNumbers={false}
-            language="bash"
-            code={command}
-          />
-        )}
+        {command && <BashCommandPreview command={command} />}
       </ChainOfThoughtStep>
     );
   } else if (name === "ask_clarification") {
@@ -682,6 +681,73 @@ function ToolCall({
       />
     );
   }
+}
+
+const COLLAPSED_COMMAND_CHAR_LIMIT = 240;
+const COLLAPSED_COMMAND_LINE_LIMIT = 4;
+
+function shouldCollapseCommand(command: string) {
+  return (
+    command.length > COLLAPSED_COMMAND_CHAR_LIMIT ||
+    command.split(/\r?\n/).length > COLLAPSED_COMMAND_LINE_LIMIT ||
+    /<<\s*['"]?\w+/.test(command)
+  );
+}
+
+function commandSummary(command: string) {
+  const trimmed = command.trim();
+  const lines = trimmed.split(/\r?\n/).filter(Boolean);
+  const firstLine = lines[0] ?? command;
+  const catWriteMatch = /\bcat\s+>\s+([^\s]+)/.exec(firstLine);
+  const teeWriteMatch = /\btee\s+(?:-a\s+)?([^\s]+)/.exec(firstLine);
+  const writeTarget = catWriteMatch?.[1] ?? teeWriteMatch?.[1];
+  const action = writeTarget ? `write ${writeTarget}` : firstLine;
+  const metrics = [
+    lines.length > 1 ? `${lines.length} lines` : null,
+    command.length > COLLAPSED_COMMAND_CHAR_LIMIT
+      ? `${command.length} chars`
+      : null,
+  ].filter(Boolean);
+
+  return [action, ...metrics].join(" · ");
+}
+
+function BashCommandPreview({ command }: { command: string }) {
+  const collapseByDefault = shouldCollapseCommand(command);
+  const [open, setOpen] = useState(!collapseByDefault);
+
+  if (!collapseByDefault) {
+    return (
+      <CodeBlock
+        className="mx-0 cursor-pointer border-none px-0"
+        showLineNumbers={false}
+        language="bash"
+        code={command}
+      />
+    );
+  }
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex max-w-full items-center gap-1 text-left text-xs">
+        <ChevronRightIcon
+          className={cn(
+            "size-3 shrink-0 transition-transform",
+            open && "rotate-90",
+          )}
+        />
+        <span className="truncate">{commandSummary(command)}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2">
+        <CodeBlock
+          className="mx-0 max-h-80 cursor-pointer border-none px-0"
+          showLineNumbers={false}
+          language="bash"
+          code={command}
+        />
+      </CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 interface GenericCoTStep<T extends string = string> {

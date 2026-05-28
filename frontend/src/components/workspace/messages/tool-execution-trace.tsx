@@ -136,21 +136,28 @@ function TraceNode({
 
 export function ToolExecutionTrace({ value }: { value: unknown }) {
   const steps = useMemo(() => normalizeExecutionTrace(value), [value]);
+  const [open, setOpen] = useState(false);
 
   if (steps.length === 0) {
     return null;
   }
 
   return (
-    <div className="space-y-2">
-      <div className="text-muted-foreground text-[11px] font-medium uppercase">
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-[11px] font-medium uppercase">
+        <ChevronRightIcon
+          className={cn("size-3 transition-transform", open && "rotate-90")}
+        />
         Execution trace
-      </div>
-      <div className="space-y-2">
+        <span className="font-normal normal-case">
+          ({steps.length} {steps.length === 1 ? "step" : "steps"})
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-2 space-y-2">
         {steps.map((step) => (
           <TraceNode key={step.id} step={step} />
         ))}
-      </div>
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

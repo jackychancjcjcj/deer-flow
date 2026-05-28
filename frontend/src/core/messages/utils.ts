@@ -33,6 +33,20 @@ const HIDDEN_CONTROL_MESSAGE_NAMES = new Set([
   "todo_completion_reminder",
 ]);
 
+const OUTPUT_ARTIFACT_PATH_PATTERN =
+  /\/mnt\/user-data\/outputs\/[^\s`"'<>()[\]{}，。；、]+/g;
+
+function normalizeOutputArtifactPath(path: string) {
+  return path.replace(/[.,;:!?，。；：！？、]+$/u, "");
+}
+
+export function extractOutputArtifactPathsFromText(text: string) {
+  const matches = text.match(OUTPUT_ARTIFACT_PATH_PATTERN) ?? [];
+  return Array.from(new Set(matches.map(normalizeOutputArtifactPath))).filter(
+    (path) => path !== "/mnt/user-data/outputs/",
+  );
+}
+
 export function getMessageGroups(messages: Message[]): MessageGroup[] {
   if (messages.length === 0) {
     return [];

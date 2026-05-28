@@ -264,6 +264,10 @@ export function summarizeToolValue(value: unknown): string {
               : value.success === true
                 ? "ok"
                 : null;
+    const structuredSummary = summarizeStructuredResult(value, status);
+    if (structuredSummary) {
+      return structuredSummary;
+    }
 
     return [status, `${keys.length} fields`].filter(Boolean).join(" · ");
   }
@@ -279,7 +283,7 @@ function summarizeArgs(args: JsonRecord) {
 
 function formatDetailValue(key: string, value: unknown) {
   if (typeof value === "string" && value.trim()) {
-    return value.trim();
+    return truncateDetail(value.trim());
   }
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);
@@ -290,7 +294,89 @@ function formatDetailValue(key: string, value: unknown) {
   return null;
 }
 
+function truncateDetail(value: string) {
+  const limit = 140;
+  return value.length > limit ? `${value.slice(0, limit - 1)}...` : value;
+}
+
+function coerceDetailList(value: unknown) {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) =>
+        typeof item === "string" ||
+        typeof item === "number" ||
+        typeof item === "boolean"
+          ? String(item).trim()
+          : "",
+      )
+      .filter(Boolean);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return coerceDetailList(parsed);
+      }
+    } catch {
+      // Keep plain text values below.
+    }
+    return trimmed
+      .split(/[,，、/\n]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function formatListDetail(label: string, value: unknown) {
+  const items = coerceDetailList(value);
+  if (items.length === 0) {
+    return null;
+  }
+  const visible = items.slice(0, 3).join(", ");
+  const suffix = items.length > 3 ? ` +${items.length - 3}` : "";
+  return `${label}: ${visible}${suffix}`;
+}
+
+function firstStringArg(args: JsonRecord, keys: string[]) {
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === "string" && value.trim()) {
+      return truncateDetail(value.trim());
+    }
+  }
+  return null;
+}
+
+function scopedArgumentSummary(args: JsonRecord) {
+  const parts = [
+    firstStringArg(args, [
+      "time_range",
+      "timeRange",
+      "time_window",
+      "timeWindow",
+    ]),
+    formatListDetail("regions", args.regions),
+    formatListDetail("indicators", args.indicators),
+    formatListDetail(
+      "compare",
+      args.comparison_regions ?? args.comparisonRegions,
+    ),
+  ].filter((value): value is string => Boolean(value));
+
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 function primaryArgument(args: JsonRecord) {
+  const scopedSummary = scopedArgumentSummary(args);
+  if (scopedSummary) {
+    return scopedSummary;
+  }
+
   const preferredKeys = [
     "description",
     "query",
@@ -317,6 +403,44 @@ function primaryArgument(args: JsonRecord) {
   }
 
   return null;
+}
+
+function summarizeStructuredResult(value: JsonRecord, status: string | null) {
+  const parts: string[] = [];
+  const compliance =
+    typeof value.compliant === "boolean"
+      ? value.compliant
+        ? "compliant"
+        : "blocked"
+      : null;
+
+  if (compliance) {
+    parts.push(compliance);
+  } else if (status) {
+    parts.push(status);
+  }
+
+  if (Array.isArray(value.capability_checks)) {
+    parts.push(countLabel(value.capability_checks.length, "MCP check"));
+  }
+  if (Array.isArray(value.metric_rows)) {
+    parts.push(countLabel(value.metric_rows.length, "metric"));
+  }
+  if (Array.isArray(value.visitor_mix_rows)) {
+    parts.push(countLabel(value.visitor_mix_rows.length, "visitor segment"));
+  }
+  if (Array.isArray(value.od_flow_rows)) {
+    parts.push(countLabel(value.od_flow_rows.length, "OD row"));
+  }
+  if (Array.isArray(value.regions) && parts.length > 1) {
+    parts.push(countLabel(value.regions.length, "region"));
+  }
+
+  return parts.length > 1 ? parts.join(" · ") : null;
+}
+
+function countLabel(count: number, singular: string) {
+  return `${count} ${singular}${count === 1 ? "" : "s"}`;
 }
 
 export function isFailedToolResult(value: unknown) {

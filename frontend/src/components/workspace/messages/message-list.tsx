@@ -15,6 +15,7 @@ import {
 } from "@/core/messages/usage-model";
 import {
   extractContentFromMessage,
+  extractOutputArtifactPathsFromText,
   extractPresentFilesFromMessage,
   extractTextFromMessage,
   getAssistantTurnCopyData,
@@ -226,6 +227,10 @@ export function MessageList({
       ),
     [messages, thread.getMessagesMetadata, thread.isLoading],
   );
+  const presentedArtifacts = useMemo(
+    () => new Set(thread.values.artifacts ?? []),
+    [thread.values.artifacts],
+  );
 
   const renderAssistantCopyButton = useCallback(
     (messages: Message[], isStreaming: boolean) => {
@@ -350,14 +355,27 @@ export function MessageList({
                 )}
               >
                 {group.messages.map((msg) => {
+                  const fallbackArtifacts =
+                    group.type === "assistant"
+                      ? extractOutputArtifactPathsFromText(
+                          extractContentFromMessage(msg),
+                        ).filter((path) => !presentedArtifacts.has(path))
+                      : [];
                   return (
-                    <MessageListItem
-                      key={`${group.id}/${msg.id}`}
-                      message={msg}
-                      isLoading={thread.isLoading}
-                      threadId={threadId}
-                      showCopyButton={group.type !== "assistant"}
-                    />
+                    <div key={`${group.id}/${msg.id}`} className="space-y-3">
+                      <MessageListItem
+                        message={msg}
+                        isLoading={thread.isLoading}
+                        threadId={threadId}
+                        showCopyButton={group.type !== "assistant"}
+                      />
+                      {fallbackArtifacts.length > 0 && (
+                        <ArtifactFileList
+                          files={fallbackArtifacts}
+                          threadId={threadId}
+                        />
+                      )}
+                    </div>
                   );
                 })}
                 {renderTokenUsage({

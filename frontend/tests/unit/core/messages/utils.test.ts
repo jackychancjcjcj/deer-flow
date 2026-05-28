@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import {
   extractContentFromMessage,
   extractEmbeddedToolCalls,
+  extractOutputArtifactPathsFromText,
   getAssistantTurnCopyData,
   getAssistantTurnUsageMessages,
   getMessageGroups,
@@ -432,4 +433,15 @@ test("keeps streaming assistant hidden when a hidden control message follows it"
       ),
     ),
   ).toBe(true);
+});
+
+test("extracts output artifact paths from assistant text", () => {
+  expect(
+    extractOutputArtifactPathsFromText(
+      "完整报告已保存至 /mnt/user-data/outputs/天河城四月人流分析报告.md，另见 `/mnt/user-data/outputs/chart.png`。",
+    ),
+  ).toEqual([
+    "/mnt/user-data/outputs/天河城四月人流分析报告.md",
+    "/mnt/user-data/outputs/chart.png",
+  ]);
 });

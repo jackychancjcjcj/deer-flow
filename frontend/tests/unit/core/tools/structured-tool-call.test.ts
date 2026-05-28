@@ -79,5 +79,28 @@ test("displays new Chuanliu-style tool names through generic inference", () => {
     "Chuanliu new route optimizer · Route optimization",
   );
   expect(display.hasTrace).toBe(true);
-  expect(display.detail).toBe("2 regions");
+  expect(display.detail).toBe("regions: hangzhou, suzhou");
+});
+
+test("surfaces location query parameters in generic tool summaries", () => {
+  const display = buildStructuredToolCallDisplay({
+    name: "chuanliu_query_location_aggregate",
+    args: {
+      regions: ["天河城", "正佳广场", "太古汇", "珠江新城"],
+      time_range: "2026-05-01~2026-05-07",
+      indicators: ["客流", "有效驻留", "OD分流"],
+      purpose: "内部运营分析",
+    },
+    result: {
+      ok: true,
+      metric_rows: [{ metric: "总客流" }, { metric: "有效驻留客流" }],
+      visitor_mix_rows: [{ segment: "亲子家庭" }],
+      od_flow_rows: [{ origin: "天河路核心区" }],
+      regions: ["天河城", "正佳广场", "太古汇", "珠江新城"],
+    },
+  });
+
+  expect(display.summary).toBe(
+    "4 args · ok · 2 metrics · 1 visitor segment · 1 OD row · 4 regions · 2026-05-01~2026-05-07 · regions: 天河城, 正佳广场, 太古汇 +1 · indicators: 客流, 有效驻留, OD分流",
+  );
 });
