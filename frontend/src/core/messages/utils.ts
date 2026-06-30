@@ -254,12 +254,14 @@ export function extractTextFromMessage(message: Message) {
   if (typeof message.content === "string") {
     return (
       splitInlineReasoningFromAIMessage(message)?.content ??
-      message.content.trim()
+      stripRawToolCallText(message.content)
     );
   }
   if (Array.isArray(message.content)) {
     return message.content
-      .map((content) => (content.type === "text" ? content.text : ""))
+      .map((content) =>
+        content.type === "text" ? stripRawToolCallText(content.text) : "",
+      )
       .join("\n")
       .trim();
   }
@@ -268,9 +270,16 @@ export function extractTextFromMessage(message: Message) {
 
 const THINK_OPEN_TAG = "<think>";
 const THINK_TAG_RE = /<think>\s*([\s\S]*?)\s*<\/think>/g;
+const RAW_TOOL_CALL_BLOCK_RE =
+  /<tool_call>\s*<function=[^>]+>[\s\S]*?<\/function>\s*(?:<\/tool_call>)?/g;
+
+export function stripRawToolCallText(content: string) {
+  return content.replace(RAW_TOOL_CALL_BLOCK_RE, "").trim();
+}
 
 function splitInlineReasoning(content: string) {
   const reasoningParts: string[] = [];
+  content = stripRawToolCallText(content);
 
   // First pass: strip every fully closed `<think>...</think>` pair and
   // collect its body as reasoning.
@@ -317,7 +326,7 @@ export function extractContentFromMessage(message: Message) {
   if (typeof message.content === "string") {
     return (
       splitInlineReasoningFromAIMessage(message)?.content ??
-      message.content.trim()
+      stripRawToolCallText(message.content)
     );
   }
   if (Array.isArray(message.content)) {
@@ -325,7 +334,7 @@ export function extractContentFromMessage(message: Message) {
       .map((content) => {
         switch (content.type) {
           case "text":
-            return content.text;
+            return stripRawToolCallText(content.text);
           case "image_url":
             const imageURL = extractURLFromImageURLContent(content.image_url);
             return `![image](${imageURL})`;
@@ -386,7 +395,7 @@ export function hasContent(message: Message) {
     return (
       (
         splitInlineReasoningFromAIMessage(message)?.content ??
-        message.content.trim()
+        stripRawToolCallText(message.content)
       ).length > 0
     );
   }

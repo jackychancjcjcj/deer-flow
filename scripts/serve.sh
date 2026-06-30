@@ -185,6 +185,7 @@ stop_all() {
     # Force-kill any survivors still holding the service ports
     _kill_repo_port 8001
     _kill_repo_port 3000
+    _kill_repo_port 2026
     ./scripts/cleanup-containers.sh deer-flow-sandbox 2>/dev/null || true
     echo "✓ All services stopped"
 }
@@ -334,6 +335,14 @@ trap 'cleanup 143' TERM
 # In daemon mode, wraps with nohup. Waits for port to be ready.
 run_service() {
     local name="$1" cmd="$2" port="$3" timeout="$4"
+
+    if _is_port_listening "$port"; then
+        if [ "$port" = "2026" ]; then
+            _kill_repo_nginx
+            _kill_repo_port 2026
+            sleep 1
+        fi
+    fi
 
     if _is_port_listening "$port"; then
         echo "✗ $name cannot start because port $port is already in use."

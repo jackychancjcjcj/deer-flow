@@ -173,6 +173,32 @@ describe("inline <think> tag splitting", () => {
   });
 });
 
+describe("raw text tool call display filtering", () => {
+  test("strips XML-style tool calls from rendered AI content", () => {
+    const message = aiMessage(`Skill已加载，开始执行检索。
+<tool_call> <function=bash>
+<parameter=description>执行需求分析检索脚本</parameter>
+<parameter=command>
+python /mnt/skills/custom/requirement-analysis/scripts/analyze_requirement.py
+</parameter>
+</function>`);
+
+    expect(extractContentFromMessage(message)).toBe(
+      "Skill已加载，开始执行检索。",
+    );
+    expect(hasContent(message)).toBe(true);
+  });
+
+  test("treats a raw-only tool call message as empty content", () => {
+    const message = aiMessage(
+      "<tool_call><function=bash><parameter=command>pwd</parameter></function></tool_call>",
+    );
+
+    expect(extractContentFromMessage(message)).toBe("");
+    expect(hasContent(message)).toBe(false);
+  });
+});
+
 test("hides internal todo reminder messages from message groups", () => {
   const messages = [
     {

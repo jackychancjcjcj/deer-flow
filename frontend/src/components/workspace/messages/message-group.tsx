@@ -8,6 +8,7 @@ import {
   LightbulbIcon,
   ListTodoIcon,
   MessageCircleQuestionMarkIcon,
+  NetworkIcon,
   NotebookPenIcon,
   SearchIcon,
   SquareTerminalIcon,
@@ -24,6 +25,10 @@ import {
 } from "@/components/ai-elements/chain-of-thought";
 import { CodeBlock } from "@/components/ai-elements/code-block";
 import { Button } from "@/components/ui/button";
+import {
+  buildGraphTraceArtifactUrl,
+  parseKnowledgeGraphTraceResult,
+} from "@/core/graph-trace/utils";
 import { useI18n } from "@/core/i18n/hooks";
 import { formatTokenCount } from "@/core/messages/usage";
 import type { TokenDebugStep } from "@/core/messages/usage-model";
@@ -441,6 +446,62 @@ function ToolCall({
     ) : (
       fallback
     );
+  const graphTraceResult = parseKnowledgeGraphTraceResult(result);
+
+  if (graphTraceResult) {
+    const description: string | undefined = (args as { description: string })
+      ?.description;
+    const trace = graphTraceResult.graph_trace;
+    const graphTraceArtifact =
+      id &&
+      buildGraphTraceArtifactUrl({
+        toolCallId: id,
+        messageId,
+      });
+    return (
+      <ChainOfThoughtStep
+        key={id}
+        label={resolveLabel(description ?? "完成知识检索")}
+        icon={NetworkIcon}
+      >
+        <ChainOfThoughtSearchResults>
+          {graphTraceResult.results?.slice(0, 3).map((item) => (
+            <ChainOfThoughtSearchResult
+              key={item.path ?? item.title}
+              className="max-w-48 truncate"
+            >
+              {item.title ?? item.path}
+            </ChainOfThoughtSearchResult>
+          ))}
+          <div className="basis-full pt-1">
+            <Button
+              className="h-auto w-full justify-between gap-3 px-2 py-1.5 text-xs"
+              disabled={!graphTraceArtifact}
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                if (!graphTraceArtifact) {
+                  return;
+                }
+                select(graphTraceArtifact);
+                setOpen(true);
+              }}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <NetworkIcon className="size-3.5 shrink-0" />
+                <span className="truncate">打开本次知识图谱</span>
+              </span>
+              <span className="text-muted-foreground shrink-0 font-mono text-[10px]">
+                命中 {trace.hit_node_ids.length} · 扩展{" "}
+                {trace.expanded_edge_ids.length} · 候选{" "}
+                {trace.candidate_node_ids.length}
+              </span>
+            </Button>
+          </div>
+        </ChainOfThoughtSearchResults>
+      </ChainOfThoughtStep>
+    );
+  }
 
   if (name === "web_search") {
     let label: React.ReactNode = t.toolCalls.searchForRelatedInfo;
@@ -696,7 +757,7 @@ interface CoTReasoningStep extends GenericCoTStep<"reasoning"> {
 interface CoTToolCallStep extends GenericCoTStep<"toolCall"> {
   name: string;
   args: Record<string, unknown>;
-  result?: string;
+  result?: string | Record<string, unknown>;
 }
 
 type CoTStep = CoTReasoningStep | CoTToolCallStep;

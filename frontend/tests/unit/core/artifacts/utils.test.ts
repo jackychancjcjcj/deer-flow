@@ -66,4 +66,60 @@ describe("artifact URL helpers", () => {
       resolveArtifactURL("/mnt/user-data/outputs/style.css", "thread-1"),
     ).toBe("/demo/threads/thread-1/user-data/outputs/style.css");
   });
+
+  test("extracts output artifact paths from nested messages", async () => {
+    const { extractOutputArtifactPaths } = await loadFreshArtifactUtils();
+
+    expect(
+      extractOutputArtifactPaths({
+        messages: [
+          {
+            content:
+              "cp report.md /mnt/user-data/outputs/report.md && echo done",
+          },
+          {
+            tool_calls: [
+              {
+                args: {
+                  command:
+                    "cat /mnt/user-data/outputs/chart.csv; /mnt/user-data/outputs/report.md",
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      "/mnt/user-data/outputs/report.md",
+      "/mnt/user-data/outputs/chart.csv",
+    ]);
+  });
+
+  test("resolves empty markdown delivery links to known output artifacts", async () => {
+    const { resolveMarkdownArtifactPath } = await loadFreshArtifactUtils();
+
+    expect(
+      resolveMarkdownArtifactPath({
+        href: "",
+        text: "天河区五一24小时客流二开评估报告_v0.1-draft.md",
+        knownArtifacts: [
+          "/mnt/user-data/outputs/tianhe_hourly_flow_secondary_dev_assessment.md",
+        ],
+      }),
+    ).toBe(
+      "/mnt/user-data/outputs/tianhe_hourly_flow_secondary_dev_assessment.md",
+    );
+  });
+
+  test("keeps external links out of artifact resolution", async () => {
+    const { resolveMarkdownArtifactPath } = await loadFreshArtifactUtils();
+
+    expect(
+      resolveMarkdownArtifactPath({
+        href: "https://example.com/report.md",
+        text: "report.md",
+        knownArtifacts: ["/mnt/user-data/outputs/report.md"],
+      }),
+    ).toBeNull();
+  });
 });

@@ -10,6 +10,7 @@ import {
   useCallback,
   useMemo,
   useState,
+  type ReactNode,
   type AnchorHTMLAttributes,
   type ImgHTMLAttributes,
 } from "react";
@@ -34,7 +35,11 @@ import {
   upsertFeedback,
   type FeedbackData,
 } from "@/core/api/feedback";
-import { resolveArtifactURL } from "@/core/artifacts/utils";
+import {
+  extractOutputArtifactPaths,
+  resolveArtifactURL,
+  resolveMarkdownArtifactPath,
+} from "@/core/artifacts/utils";
 import { useI18n } from "@/core/i18n/hooks";
 import {
   extractContentFromMessage,
@@ -47,8 +52,10 @@ import { useRehypeSplitWordsIntoSpans } from "@/core/rehype";
 import { humanMessagePlugins } from "@/core/streamdown";
 import { cn } from "@/lib/utils";
 
+import { useArtifacts } from "../artifacts";
 import { CopyButton } from "../copy-button";
 
+import { useThread } from "./context";
 import { MarkdownContent } from "./markdown-content";
 
 function FeedbackButtons({
@@ -208,6 +215,16 @@ function MessageImage({
   );
 }
 
+function textFromReactNode(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(textFromReactNode).join("");
+  }
+  return "";
+}
+
 function MessageContent_({
   className,
   message,
@@ -221,27 +238,48 @@ function MessageContent_({
 }) {
   const rehypePlugins = useRehypeSplitWordsIntoSpans(isLoading);
   const isHuman = message.type === "human";
+  const { thread } = useThread();
+  const { select: selectArtifact, setOpen: setArtifactsOpen } = useArtifacts();
+  const artifactCandidates = useMemo(() => {
+    return [
+      ...(thread.values.artifacts ?? []),
+      ...extractOutputArtifactPaths(thread.values.messages ?? []),
+    ];
+  }, [thread.values.artifacts, thread.values.messages]);
   const components = useMemo(
     () => ({
       img: (props: ImgHTMLAttributes<HTMLImageElement>) => (
         <MessageImage {...props} threadId={threadId} maxWidth="90%" />
       ),
       a: ({ href, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) => {
-        if (href?.startsWith("/mnt/")) {
-          const url = resolveArtifactURL(href, threadId);
+        const text = textFromReactNode(props.children);
+        const artifactPath = resolveMarkdownArtifactPath({
+          href,
+          text,
+          knownArtifacts: artifactCandidates,
+        });
+        if (artifactPath) {
+          const url = resolveArtifactURL(artifactPath, threadId);
           return (
             <a
               {...props}
               href={url}
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={(event) => {
+                props.onClick?.(event);
+                if (event.defaultPrevented) {
+                  return;
+                }
+                event.preventDefault();
+                selectArtifact(artifactPath);
+                setArtifactsOpen(true);
+              }}
             />
           );
         }
         return <a {...props} href={href} />;
       },
     }),
-    [threadId],
+    [artifactCandidates, selectArtifact, setArtifactsOpen, threadId],
   );
 
   const rawContent = extractContentFromMessage(message);

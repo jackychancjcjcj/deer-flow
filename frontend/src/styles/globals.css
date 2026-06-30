@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@react-sigma/core/lib/style.css";
 
 @source "../node_modules/streamdown/dist/index.js";
 

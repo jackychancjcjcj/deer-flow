@@ -1,4 +1,5 @@
-import { FilesIcon, XIcon } from "lucide-react";
+import { FilesIcon, NetworkIcon, XIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GroupImperativeHandle } from "react-resizable-panels";
@@ -10,6 +11,11 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
+import {
+  extractGraphTraceArtifacts,
+  isGraphTraceArtifact,
+  type GraphTraceArtifactItem,
+} from "@/core/graph-trace/utils";
 import { env } from "@/env";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +28,10 @@ import { useThread } from "../messages/context";
 
 const CLOSE_MODE = { chat: 100, artifacts: 0 };
 const OPEN_MODE = { chat: 60, artifacts: 40 };
+const GraphTracePanel = dynamic(
+  () => import("../graph-trace").then((module) => module.GraphTracePanel),
+  { ssr: false },
+);
 
 const ChatBox: React.FC<{ children: React.ReactNode; threadId: string }> = ({
   children,
@@ -43,14 +53,29 @@ const ChatBox: React.FC<{ children: React.ReactNode; threadId: string }> = ({
   } = useArtifacts();
 
   const [autoSelectFirstArtifact, setAutoSelectFirstArtifact] = useState(true);
+  const fileArtifacts = useMemo(
+    () => thread.values.artifacts ?? [],
+    [thread.values.artifacts],
+  );
+  const graphTraceArtifacts = useMemo(
+    () => extractGraphTraceArtifacts(thread.values.messages ?? []),
+    [thread.values.messages],
+  );
+  const hasArtifactChoices =
+    fileArtifacts.length > 0 || graphTraceArtifacts.length > 0;
+
   useEffect(() => {
     if (threadIdRef.current !== threadId) {
       threadIdRef.current = threadId;
       deselect();
     }
 
-    // Update artifacts from the current thread
-    setArtifacts(thread.values.artifacts);
+    const sameArtifacts =
+      artifacts.length === fileArtifacts.length &&
+      artifacts.every((artifact, index) => artifact === fileArtifacts[index]);
+    if (!sameArtifacts) {
+      setArtifacts(fileArtifacts);
+    }
 
     // DO NOT automatically deselect the artifact when switching threads, because the artifacts auto discovering is not work now.
     // if (
@@ -64,27 +89,34 @@ const ChatBox: React.FC<{ children: React.ReactNode; threadId: string }> = ({
       env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true" &&
       autoSelectFirstArtifact
     ) {
-      if (thread?.values?.artifacts?.length > 0) {
+      if (fileArtifacts.length > 0) {
         setAutoSelectFirstArtifact(false);
-        selectArtifact(thread.values.artifacts[0]!);
+        selectArtifact(fileArtifacts[0]!);
       }
     }
   }, [
     threadId,
     autoSelectFirstArtifact,
+    artifacts,
     deselect,
     selectArtifact,
     selectedArtifact,
     setArtifacts,
-    thread.values.artifacts,
+    fileArtifacts,
   ]);
 
   const artifactPanelOpen = useMemo(() => {
+    const hasSelectedGraphTrace = isGraphTraceArtifact(selectedArtifact);
     if (env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true") {
-      return artifactsOpen && artifacts?.length > 0;
+      return (
+        artifactsOpen &&
+        ((artifacts?.length ?? 0) > 0 ||
+          graphTraceArtifacts.length > 0 ||
+          hasSelectedGraphTrace)
+      );
     }
     return artifactsOpen;
-  }, [artifactsOpen, artifacts]);
+  }, [artifactsOpen, artifacts, graphTraceArtifacts.length, selectedArtifact]);
 
   const resizableIdBase = useMemo(() => {
     return pathname.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -130,7 +162,12 @@ const ChatBox: React.FC<{ children: React.ReactNode; threadId: string }> = ({
             artifactPanelOpen ? "translate-x-0" : "translate-x-full",
           )}
         >
-          {selectedArtifact ? (
+          {selectedArtifact && isGraphTraceArtifact(selectedArtifact) ? (
+            <GraphTracePanel
+              className="size-full"
+              artifact={selectedArtifact}
+            />
+          ) : selectedArtifact ? (
             <ArtifactFileDetail
               className="size-full"
               filepath={selectedArtifact}
@@ -149,11 +186,11 @@ const ChatBox: React.FC<{ children: React.ReactNode; threadId: string }> = ({
                   <XIcon />
                 </Button>
               </div>
-              {thread.values.artifacts?.length === 0 ? (
+              {!hasArtifactChoices ? (
                 <ConversationEmptyState
                   icon={<FilesIcon />}
                   title="No artifact selected"
-                  description="Select an artifact to view its details"
+                  description="Artifacts and knowledge graph traces will appear here after the agent creates them."
                 />
               ) : (
                 <div className="flex size-full max-w-(--container-width-sm) flex-col justify-center p-4 pt-8">
@@ -161,11 +198,18 @@ const ChatBox: React.FC<{ children: React.ReactNode; threadId: string }> = ({
                     <h2 className="text-lg font-medium">Artifacts</h2>
                   </header>
                   <main className="min-h-0 grow">
-                    <ArtifactFileList
-                      className="max-w-(--container-width-sm) p-4 pt-12"
-                      files={thread.values.artifacts ?? []}
-                      threadId={threadId}
-                    />
+                    <div className="flex flex-col gap-5 p-4 pt-8">
+                      {graphTraceArtifacts.length > 0 && (
+                        <GraphTraceArtifactList items={graphTraceArtifacts} />
+                      )}
+                      {fileArtifacts.length > 0 && (
+                        <ArtifactFileList
+                          className="max-w-(--container-width-sm)"
+                          files={fileArtifacts}
+                          threadId={threadId}
+                        />
+                      )}
+                    </div>
                   </main>
                 </div>
               )}
@@ -176,5 +220,46 @@ const ChatBox: React.FC<{ children: React.ReactNode; threadId: string }> = ({
     </ResizablePanelGroup>
   );
 };
+
+function GraphTraceArtifactList({
+  items,
+}: {
+  items: GraphTraceArtifactItem[];
+}) {
+  const { select, setOpen } = useArtifacts();
+
+  return (
+    <ul className="flex w-full flex-col gap-3">
+      {items.map((item) => (
+        <li key={item.artifact}>
+          <button
+            type="button"
+            className="border-border bg-card text-card-foreground hover:bg-muted/60 flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors"
+            onClick={() => {
+              select(item.artifact);
+              setOpen(true);
+            }}
+          >
+            <span className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-md">
+              <NetworkIcon className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">
+                {item.title}
+              </span>
+              <span className="text-muted-foreground block truncate text-xs">
+                {item.subtitle}
+              </span>
+            </span>
+            <span className="text-muted-foreground shrink-0 text-xs">
+              {item.result.graph_trace.nodes.length} /{" "}
+              {item.result.graph_trace.edges.length}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export { ChatBox };
